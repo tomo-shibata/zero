@@ -23,6 +23,9 @@ export const ALERT_DIRECTIONS_BY_KIND: Record<AlertKind, readonly AlertDirection
   price: ['above', 'below'],
 }
 
+/** % の条件の値の文字列の形（小数第1位まで。例 "20.0"）。通知の API と条件の API が同じ形を確かめる。 */
+export const PERCENT_THRESHOLD_PATTERN = /^[0-9]+\.[0-9]$/
+
 /**
  * 条件の要約（通知に写して持っている、作ったときの条件）。
  * threshold の形は、% は小数1桁（"20.0"）、円の金額は整数、ドルの金額は小数2桁、円の価格は小数1桁、ドルの価格は小数2桁。
@@ -70,4 +73,27 @@ export type PriceAlertNotification = {
 export type PriceAlertNotificationList = {
   items: PriceAlertNotification[]
   latestId: string | null
+}
+
+/**
+ * 条件1件（GET /api/alert-conditions の items の1件。プラン 4.5）。threshold の形は AlertConditionSummary と同じ。
+ * stockName・currency は、全銘柄の条件は null。currency は金額と価格の条件の文を組み立てるのに使う。
+ */
+export type AlertCondition = AlertConditionSummary & {
+  id: string
+  stockName: string | null
+  currency: Currency | null
+  /** 決めた価格を、足した日より後で今日までの分割の株数の積で割った値（単価の形）。割らないときは null（要件42）。 */
+  adjustedThreshold: string | null
+  /** 1銘柄の条件で、その銘柄を保有しているか。全銘柄の条件は true。false なら「保有していないので判定しません」を出す（要件42）。 */
+  held: boolean
+}
+
+/** 条件を足すダイアログの銘柄の選択肢（この利用者が保有している銘柄。銘柄コードの昇順。要件45）。 */
+export type HeldStockOption = { code: string; name: string; currency: Currency }
+
+/** 条件の一覧（API の並びのまま。全銘柄が先 → 銘柄コードの昇順 → 足した順。要件40）と、ダイアログの銘柄の選択肢。 */
+export type AlertConditionList = {
+  items: AlertCondition[]
+  heldStocks: HeldStockOption[]
 }

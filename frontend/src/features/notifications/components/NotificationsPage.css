@@ -48,6 +48,21 @@
   font-size: 1.75rem;
 }
 
+/* 見出しの行の右の箱（「条件を決める」のリンク）。折り返しても右端に寄る。 */
+.notifications-page__actions {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+/* 「条件を決める」のリンク。戻るリンクと同じ見た目（primary の色・太さ 600・上下の余白。下線は既定のまま。幅は文字に合わせる）。 */
+.notifications-page__alerts-link {
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
 /* 通知の並び。1列で、カードの間を空ける。 */
 .notifications-page__list {
   display: grid;

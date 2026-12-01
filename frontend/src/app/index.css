@@ -13,6 +13,8 @@
   --color-bg: #f4f6fb;
   --color-surface: #ffffff;
   --color-border: #d1d5db;
+  /* 入力欄（select・テキスト）の枠の色。白に対して約 4.8:1 で、WCAG 1.4.11 の 3:1 を満たす（--color-border は約 1.5:1 で届かない）。 */
+  --color-input-border: #6b7280;
   --color-primary: #4f46e5;
   --color-primary-hover: #4338ca;
   --color-secondary: #6b7280;

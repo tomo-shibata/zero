@@ -1,0 +1,157 @@
+/*
+ * 条件を足すダイアログ。枠・背景・角・影は ConfirmDialog と同じ。
+ * 高さは決めない。画面より高いときは、ブラウザー既定の dialog:modal の max-height・overflow: auto で、ダイアログの中だけがスクロールする。
+ */
+.add-alert-dialog {
+  width: calc(100% - 3rem);
+  max-width: 28rem;
+  padding: 1.5rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  /* 通常は見えない枠。ハイコントラスト（forced-colors）では枠の色がシステムの色になり、影の消えたダイアログの境界が見える（ConfirmDialog と同じ）。 */
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.add-alert-dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.add-alert-dialog__form {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.add-alert-dialog__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+/* 欄の箱。幅 390px のとき、ダイアログの中は約 278px。中の select・input がはみ出さないよう、列の最小幅を 0 にする。 */
+.add-alert-dialog__field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.add-alert-dialog__field > label,
+.add-alert-dialog__field > legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* select と値の欄。iOS で触れたときに拡大しないよう、文字は 1rem 以上。枠は白に対して 3:1 以上の色（WCAG 1.4.11。--color-border では届かない）。 */
+.add-alert-dialog select,
+.add-alert-dialog input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--radius-md);
+}
+
+/* 押せない「銘柄」の select。押せる select（白い背景・濃い文字）と見分けられるよう、文字を薄くし、背景を地の色にする。 */
+.add-alert-dialog select:disabled {
+  color: var(--color-text-muted);
+  background: var(--color-border);
+  cursor: not-allowed;
+}
+
+/* 「全銘柄」「銘柄を選ぶ」と銘柄の選択、向きのラジオ。入りきらなければ折り返す。 */
+.add-alert-dialog__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.add-alert-dialog__choices select {
+  flex: 1 1 10rem;
+  width: auto;
+}
+
+.add-alert-dialog__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* 押せない「全銘柄」「銘柄を選ぶ」。ハイコントラストでは文字の色を GrayText にして、押せないことを区別する（Button と同じ）。 */
+.add-alert-dialog__choice:has(input:disabled) {
+  color: var(--color-text-muted);
+}
+
+@media (forced-colors: active) {
+  .add-alert-dialog__choice:has(input:disabled) {
+    color: GrayText;
+  }
+
+  .add-alert-dialog select:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}
+
+/* 値の欄と単位。欄は残りの幅いっぱい、単位は右に。 */
+.add-alert-dialog__value {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.add-alert-dialog__value input {
+  flex: 1 1 auto;
+}
+
+/* 対象の下の注記の箱。注記がないときも場所を取らない。 */
+.add-alert-dialog__notes {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.add-alert-dialog__note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.add-alert-dialog__preview {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  background: var(--color-bg);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+/* 誤りの文。エラー用の色がまだないので、既存の文字の色の左の線で目立たせる（ConfirmDialog の失敗の文と同じ。色だけに頼らず、forced-colors でも線が見える）。 */
+.add-alert-dialog__error {
+  margin: 0;
+  padding-inline-start: 0.75rem;
+  font-size: 0.875rem;
+  border-inline-start: 0.25rem solid var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* 入りきらなければ、ボタンを2段に積む。 */
+.add-alert-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* 共通のボタンは横いっぱいに広がるので、並べたときに同じ幅で分け合う。文言は折り返さない。 */
+.add-alert-dialog__actions .button {
+  flex: 1 1 0;
+  white-space: nowrap;
+}

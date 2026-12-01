@@ -132,10 +132,21 @@ func newDeps(pool *pgxpool.Pool, cfg config.API) router.Deps {
 		ManagedAccountDeleteHandler: handler.NewManagedAccountDeleteHandler(
 			command.NewDeleteManagedAccount(write.NewManagedAccountRepository(pool)),
 		),
-		NotificationsHandler: newNotificationsHandler(pool),
-		DevUserID:            cfg.DevUserID,
-		AllowedHosts:         allowedHosts(cfg.Port),
+		NotificationsHandler:   newNotificationsHandler(pool),
+		AlertConditionsHandler: newAlertConditionsHandler(pool),
+		DevUserID:              cfg.DevUserID,
+		AllowedHosts:           allowedHosts(cfg.Port),
 	}
+}
+
+// newAlertConditionsHandler は、条件の3つの API（一覧・足す・削除）のハンドラーを組み立てる（価格の変動の通知のプラン 4.5）。
+func newAlertConditionsHandler(pool *pgxpool.Pool) *handler.AlertConditionsHandler {
+	repo := write.NewAlertConditionRepository(pool)
+	return handler.NewAlertConditionsHandler(
+		query.NewListAlertConditions(read.NewAlertConditionsReader(pool)),
+		command.NewAddAlertCondition(repo, write.NewHoldingRepository(pool)),
+		command.NewDeleteAlertCondition(repo),
+	)
 }
 
 // newNotificationsHandler は、通知の3つの API（一覧・見ていない数・見たにする）のハンドラーを組み立てる（価格の変動の通知のプラン 4.5）。
