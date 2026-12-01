@@ -15,6 +15,10 @@ const LOOPBACK_URL_HOSTNAMES: readonly string[] = ['localhost', '127.0.0.1', '[:
 /** API_PROXY_TARGET の URL に許すスキーム。 */
 const PROXY_TARGET_PROTOCOLS: readonly string[] = ['http:', 'https:']
 
+/** allowedHosts に（直接・間接に）ホストが足される設定を拒むエラーの文の後半。 */
+const ALLOWED_HOSTS_REBINDING_MESSAGE =
+  'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。'
+
 /**
  * Vite が allowedHosts にホストを足すための環境変数（Vite の内部の仕組み）。
  * 空でない値が設定されていると、Vite はその値を server.allowedHosts の末尾に足す（Vite 6.4.3 の resolveServerOptions で確認）。
@@ -84,14 +88,14 @@ export function assertLoopbackOnly(input: LoopbackGuardInput): void {
   if (hmrHost && !HMR_LOOPBACK_HOSTS.includes(hmrHost)) {
     throw new Error(
       `server.hmr.host がループバック（localhost・127.0.0.1・::1・[::1]）ではありません: ${JSON.stringify(hmrHost)}。` +
-        'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。',
+        ALLOWED_HOSTS_REBINDING_MESSAGE,
     )
   }
   // URL として読めない値（Vite は無視する）も、設定の誤りに気づけるようエラーにする。
   if (input.server.origin && !isLoopbackUrlHostname(input.server.origin)) {
     throw new Error(
       `server.origin のホスト名がループバック（localhost・127.0.0.1・[::1]）ではありません: ${JSON.stringify(input.server.origin)}。` +
-        'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。',
+        ALLOWED_HOSTS_REBINDING_MESSAGE,
     )
   }
   if (!isLoopbackHttpUrl(input.apiProxyTarget)) {
@@ -106,7 +110,7 @@ export function assertLoopbackOnly(input: LoopbackGuardInput): void {
   if (input.additionalAllowedHostsEnv !== undefined) {
     throw new Error(
       `環境変数 ${ADDITIONAL_ALLOWED_HOSTS_ENV} が設定されています: ${JSON.stringify(input.additionalAllowedHostsEnv)}。` +
-        'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。',
+        ALLOWED_HOSTS_REBINDING_MESSAGE,
     )
   }
   // 未設定のとき Vite は server.allowedHosts を空の配列にし、preview.allowedHosts は server.allowedHosts を引き継ぐ
@@ -119,7 +123,7 @@ export function assertLoopbackOnly(input: LoopbackGuardInput): void {
     if (hosts === true || hosts.length > 0) {
       throw new Error(
         `${option} が既定（空）ではありません: ${JSON.stringify(hosts)}。` +
-          'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。',
+          ALLOWED_HOSTS_REBINDING_MESSAGE,
       )
     }
   }
