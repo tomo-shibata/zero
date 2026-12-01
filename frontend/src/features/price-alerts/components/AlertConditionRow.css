@@ -1,0 +1,49 @@
+/* 条件の1行。左に対象・条件の文・注記、右に「削除」。入りきらなくても、文は折り返して「削除」は右に残る。 */
+.alert-condition-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.alert-condition-row__body {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.alert-condition-row__body p {
+  margin: 0;
+  /* 対応するブラウザでは、日本語を文節で折り返す。入りきらない長い文節だけは途中で切る（HoldingCard の銘柄名と同じ）。 */
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+}
+
+.alert-condition-row__target {
+  font-weight: 600;
+}
+
+/* 保有していない条件の注記。 */
+.alert-condition-row__note {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+/* 共通のボタンは横いっぱいに広がるので、この行では文字に合わせた幅にする。
+   共通のボタン（.button）より詳細度を上げて、CSS の読み込みの順に頼らずに上書きする。 */
+.alert-condition-row .alert-condition-row__delete {
+  width: auto;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .alert-condition-row {
+    border: 1px solid CanvasText;
+  }
+}

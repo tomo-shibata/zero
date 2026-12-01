@@ -4,6 +4,7 @@ import {
   ALERT_DIRECTIONS_BY_KIND,
   ALERT_KINDS,
   ALERT_SCOPES,
+  PERCENT_THRESHOLD_PATTERN,
   type PriceAlertNotificationList,
 } from '../../../entities/price-alert/model'
 import {
@@ -24,9 +25,6 @@ const idSchema = z.string().regex(/^[1-9][0-9]*$/)
 
 /** 保有数量。正の安全な整数（一覧の保有数量と同じ）。 */
 const quantitySchema = z.number().positive().refine(Number.isSafeInteger, SAFE_INTEGER_MESSAGE)
-
-/** % の条件の値の形（小数第1位まで。例 "20.0"）。 */
-const PERCENT_THRESHOLD_PATTERN = /^[0-9]+\.[0-9]$/
 
 const notificationSchema = z.object({
   id: idSchema,

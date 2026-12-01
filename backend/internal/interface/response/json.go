@@ -16,6 +16,14 @@ const (
 	CodeNotFound      = "not_found"      // 404
 )
 
+// 条件を足す API（価格の変動の通知のプラン 4.5）のエラーのコード。
+const (
+	CodeInvalidCondition      = "invalid_condition"       // 400。種類・対象・向きの組み合わせ、値の形・範囲・精度が正しくない
+	CodeStockNotHeld          = "stock_not_held"          // 400。1銘柄の条件で、その銘柄を保有していない
+	CodeDuplicateCondition    = "duplicate_condition"     // 409。同じ条件がすでにある
+	CodeConditionLimitReached = "condition_limit_reached" // 409。条件が100件ある
+)
+
 // errorBody は、エラーの応答の本文。
 type errorBody struct {
 	Error string `json:"error"`

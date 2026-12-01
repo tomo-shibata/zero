@@ -30,11 +30,14 @@ type Deps struct {
 	// NotificationsHandler は、通知の3つの API（GET /api/notifications、GET /api/notifications/unseen-count、POST /api/notifications/seen）を受け持つ。
 	// nil なら /api/notifications 以下を登録しない。
 	NotificationsHandler *handler.NotificationsHandler
+	// AlertConditionsHandler は、条件の3つの API（GET・POST /api/alert-conditions、DELETE /api/alert-conditions/{id}）を受け持つ。
+	// nil なら /api/alert-conditions 以下を登録しない。
+	AlertConditionsHandler *handler.AlertConditionsHandler
 	// DevUserID は、ログイン中の利用者として扱う開発用利用者（認証を作るまでの代わり。プラン 6章の判断5）。
 	DevUserID uuid.UUID
 	// AllowedHosts は、/api/ 以下で受け付ける Host ヘッダー（"127.0.0.1:<PORT>" など。プラン 6章の判断12）。
 	// 空なら、/api/ 以下のルートはどの Host でも 403 になる（設定を忘れても開いたままにしない）。
-	// /api/ 以下にルートが1つもない（QueryHandler・PriceRefreshHandler・HoldingDeleteHandler・HoldingOrderHandler・StockHistoryHandler・ManagedAccountDeleteHandler・NotificationsHandler が nil）ときは、chi がミドルウェアを通さずに 404 を返す。
+	// /api/ 以下にルートが1つもない（QueryHandler・PriceRefreshHandler・HoldingDeleteHandler・HoldingOrderHandler・StockHistoryHandler・ManagedAccountDeleteHandler・NotificationsHandler・AlertConditionsHandler が nil）ときは、chi がミドルウェアを通さずに 404 を返す。
 	AllowedHosts []string
 }
 
@@ -75,6 +78,11 @@ func New(d Deps) http.Handler {
 			r.Get("/notifications", d.NotificationsHandler.List)
 			r.Get("/notifications/unseen-count", d.NotificationsHandler.UnseenCount)
 			r.Post("/notifications/seen", d.NotificationsHandler.MarkSeen)
+		}
+		if d.AlertConditionsHandler != nil {
+			r.Get("/alert-conditions", d.AlertConditionsHandler.List)
+			r.Post("/alert-conditions", d.AlertConditionsHandler.Add)
+			r.Delete("/alert-conditions/{id}", d.AlertConditionsHandler.Delete)
 		}
 	})
 	return r

@@ -28,6 +28,19 @@
   overflow-wrap: anywhere;
 }
 
+/* 確認の文の下の補足（details）。1行ずつ、確認の文より小さく出す。長い名前でも幅を超えないように折り返す。 */
+.confirm-dialog__details {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: -0.5rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog__detail {
+  margin: 0;
+}
+
 /* 失敗の文。エラー用の色がまだないので、既存の文字の色の左の線で目立たせる（色だけに頼らず、forced-colors でも線が見える）。 */
 .confirm-dialog__error {
   margin: 0;

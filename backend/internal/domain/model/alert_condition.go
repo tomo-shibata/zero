@@ -42,6 +42,9 @@ const (
 // ErrInvalidAlertCondition は、条件の種類・対象・向き・値の組み合わせや範囲が正しくないこと（要件2・要件4）。errors.Is で見分ける。
 var ErrInvalidAlertCondition = errors.New("条件の種類・対象・向き・値が正しくありません")
 
+// MaxAlertConditionsPerUser は、1人の利用者が持てる条件の件数の上限（要件6）。
+const MaxAlertConditionsPerUser = 100
+
 // 値の範囲（要件4）。すべて 0.01 単位。% の種類と、円・ドルの金額と価格で変わる。
 const (
 	percentUnit      int64 = 10 // % は小数第1位（0.1%）まで

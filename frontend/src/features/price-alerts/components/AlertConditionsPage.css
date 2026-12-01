@@ -1,0 +1,100 @@
+.alert-conditions-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 2rem;
+}
+
+/*
+ * 戻るリンク。幅を文字に合わせる（フォーカスの枠が、画面の幅いっぱいの箱にならないように）。
+ * 上下に余白を足して、押せる範囲を広げる（タッチで押しやすいように。下線は既定のまま）。
+ */
+.alert-conditions-page__back {
+  align-self: flex-start;
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 読み込み中は、戻るリンクの下の残りの高さの中央にアイコンを置く（通知のリストの読み込み中と同じ）。 */
+.alert-conditions-page--loading {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.alert-conditions-page__loading {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+}
+
+/* 見出しの行（3つの画面で同じ）。右の箱に margin-inline-start: auto を付けると、折り返しても右端に寄る。 */
+.alert-conditions-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+/* 見出し。削除の確認を閉じた後のフォーカスの移し先なので、フォーカスの枠が文字を囲むよう、幅を文字に合わせる。 */
+.alert-conditions-page__title {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.alert-conditions-page__actions {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+/* 共通のボタンは横いっぱいに広がるので、「条件を足す」は文字に合わせた幅にする。
+   共通のボタン（.button）より詳細度を上げて、CSS の読み込みの順に頼らずに上書きする。 */
+.alert-conditions-page .alert-conditions-page__add {
+  width: auto;
+  white-space: nowrap;
+}
+
+.alert-conditions-page__description {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+/* 条件の並び。1列で、行の間を空ける。 */
+.alert-conditions-page__list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 0件・取得失敗のメッセージ。通知のリストと同じカードの見た目にする。 */
+.alert-conditions-page__message {
+  margin: 0;
+  padding: 1.5rem 1.25rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.alert-conditions-page__empty-title {
+  margin: 0;
+}
+
+.alert-conditions-page__empty-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+@media (forced-colors: active) {
+  .alert-conditions-page__message {
+    border: 1px solid CanvasText;
+  }
+}
