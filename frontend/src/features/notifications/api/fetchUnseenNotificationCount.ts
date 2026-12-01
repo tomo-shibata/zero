@@ -3,12 +3,10 @@ import { z } from 'zod'
 /** 見ていない通知の数の API のパス。開発・E2E では Vite の proxy が API サーバーへ転送する。 */
 const UNSEEN_COUNT_API_PATH = '/api/notifications/unseen-count'
 
+const SAFE_INTEGER_MESSAGE = '安全に扱える整数ではありません'
+
 const unseenCountSchema = z.object({
-  count: z
-    .number()
-    .int()
-    .nonnegative()
-    .refine(Number.isSafeInteger, '安全に扱える整数ではありません'),
+  count: z.number().int().nonnegative().refine(Number.isSafeInteger, SAFE_INTEGER_MESSAGE),
 })
 
 /**
