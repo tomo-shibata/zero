@@ -1,4 +1,10 @@
-import type { AlertDirection, AlertKind, AlertScope, HeldStockOption } from '../../../entities/price-alert/model'
+import {
+  ALERT_DIRECTIONS_BY_KIND,
+  type AlertDirection,
+  type AlertKind,
+  type AlertScope,
+  type HeldStockOption,
+} from '../../../entities/price-alert/model'
 
 // 条件を足すダイアログの入力の状態と、その決まり（価格の変動の通知の要件46・要件47・要件49）。React に依存しない純粋な関数。
 
@@ -20,15 +26,6 @@ const DIRECTION_LABELS: Record<AlertDirection, string> = {
   gain: '含み益',
   above: '以上',
   below: '以下',
-}
-
-/** 種類ごとの向きの選択肢の並び。要件2 の表の順（最初に選ぶ向きは FIRST_DIRECTION_BY_KIND が別に決める）。 */
-const DIRECTIONS_BY_KIND: Record<AlertKind, readonly AlertDirection[]> = {
-  cost: ['up', 'down'],
-  peak: ['down'],
-  prev: ['up', 'down', 'either'],
-  pnl: ['loss', 'gain'],
-  price: ['above', 'below'],
 }
 
 /** 種類を選んだときに最初に選ぶ向き（要件46。取得価格から・最高値から・前の取引日からは下がった、含み損益の金額は含み損、決めた価格は以上）。 */
@@ -73,9 +70,9 @@ export function syncStockCode(s: AlertConditionFormState, heldStocks: HeldStockO
   return { ...s, stockCode, scope }
 }
 
-/** 向きの選択肢（要件2 の表の順）。最高値からは「下がった」の1つだけ（画面は向きの欄を出さない）。 */
+/** 向きの選択肢（要件2 の表の順。最初に選ぶ向きは FIRST_DIRECTION_BY_KIND が別に決める）。最高値からは「下がった」の1つだけ（画面は向きの欄を出さない）。 */
 export function directionOptions(kind: AlertKind): { value: AlertDirection; label: string }[] {
-  return DIRECTIONS_BY_KIND[kind].map((value) => ({ value, label: DIRECTION_LABELS[value] }))
+  return ALERT_DIRECTIONS_BY_KIND[kind].map((value) => ({ value, label: DIRECTION_LABELS[value] }))
 }
 
 /** 「全銘柄」を選べるか。含み損益の金額と決めた価格は選べない（要件47）。 */

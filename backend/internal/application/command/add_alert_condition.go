@@ -48,19 +48,9 @@ func (c *AddAlertCondition) Execute(ctx context.Context, userID uuid.UUID, in Ad
 	scope := model.AlertScope(in.Scope)
 	var currency model.Currency
 	if scope == model.AlertScopeStock && in.StockCode != "" {
-		stocks, err := c.held.ListHeldStocksOf(ctx, userID)
-		if err != nil {
-			return 0, fmt.Errorf("保有している銘柄を読めません: %w", err)
-		}
-		found := false
-		for _, s := range stocks {
-			if s.Code == in.StockCode {
-				currency, found = s.Currency, true
-				break
-			}
-		}
-		if !found {
-			return 0, ErrAlertStockNotHeld
+		var err error
+		if currency, err = c.heldCurrency(ctx, userID, in.StockCode); err != nil {
+			return 0, err
 		}
 	}
 	cond, err := model.NewAlertCondition(
@@ -74,4 +64,18 @@ func (c *AddAlertCondition) Execute(ctx context.Context, userID uuid.UUID, in Ad
 		return 0, fmt.Errorf("条件を足せません: %w", err)
 	}
 	return id, nil
+}
+
+// heldCurrency は、利用者 userID が保有している銘柄 code の通貨を返す。保有していなければ ErrAlertStockNotHeld。
+func (c *AddAlertCondition) heldCurrency(ctx context.Context, userID uuid.UUID, code string) (model.Currency, error) {
+	stocks, err := c.held.ListHeldStocksOf(ctx, userID)
+	if err != nil {
+		return "", fmt.Errorf("保有している銘柄を読めません: %w", err)
+	}
+	for _, s := range stocks {
+		if s.Code == code {
+			return s.Currency, nil
+		}
+	}
+	return "", ErrAlertStockNotHeld
 }

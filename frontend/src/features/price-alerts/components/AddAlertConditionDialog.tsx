@@ -1,31 +1,21 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { ALERT_KINDS, type AlertKind, type HeldStockOption } from '../../../entities/price-alert/model'
 import { Button } from '../../../shared/ui/Button'
 import { useBlockEscapeWhile } from '../../../shared/ui/useBlockEscapeWhile'
 import { useOpenAsModal } from '../../../shared/ui/useOpenAsModal'
+import { useRestoreFocusAfterPending } from '../../../shared/ui/useRestoreFocusAfterPending'
 import type { AddAlertConditionResult } from '../api/addAlertCondition'
 import { useAddAlertCondition } from '../hooks/useAddAlertCondition'
 import { useAlertConditionForm } from '../hooks/useAlertConditionForm'
-import {
-  canSelectAll,
-  canSelectStock,
-  canSubmit,
-  directionOptions,
-  isAmountKind,
-  stockOf,
-  unitLabel,
-} from '../lib/alertConditionForm'
+import { canSubmit, stockOf, unitLabel } from '../lib/alertConditionForm'
 import { parseThresholdInput, thresholdRule } from '../lib/parseThresholdInput'
 import { previewText } from '../lib/previewText'
+import { AlertDirectionField } from './AlertDirectionField'
+import { AlertScopeField } from './AlertScopeField'
 import './AddAlertConditionDialog.css'
 
 const DIALOG_TITLE = '条件を足す'
 const KIND_LABEL = '種類'
-const SCOPE_LABEL = '対象'
-const ALL_SCOPE_LABEL = '全銘柄'
-const STOCK_SCOPE_LABEL = '銘柄を選ぶ'
-const STOCK_SELECT_LABEL = '銘柄'
-const DIRECTION_LABEL = '向き'
 const VALUE_LABEL = '値'
 const CANCEL_LABEL = 'キャンセル'
 const SUBMIT_LABEL = '足す'
@@ -40,9 +30,6 @@ const KIND_LABELS: Record<AlertKind, string> = {
 }
 
 const PEAK_NOTE = '最高値は、今の保有が始まった日からの終値の最高値です'
-const ALL_SCOPE_NOTE = '全銘柄にすると、あとで買った銘柄にも効きます'
-const AMOUNT_NOTE = '金額と価格は銘柄ごとに桁と通貨が違うので、1つの銘柄だけに決めます'
-const NO_HELD_NOTE = '保有している銘柄がありません'
 
 /** 足せなかったときの文（要件51）。同じ条件・100件の2つは専用の文、それ以外（値の誤り・保有していない・通信とサーバーのエラー）は「足せませんでした」。 */
 const SUBMIT_ERROR_MESSAGE = '足せませんでした'
@@ -74,13 +61,9 @@ export function AddAlertConditionDialog({ heldStocks, onClose }: AddAlertConditi
     valueError: useId(),
     submitError: useId(),
     preview: useId(),
-    scopeName: useId(),
-    directionName: useId(),
   }
   const dialogRef = useOpenAsModal()
   const submitRef = useRef<HTMLButtonElement>(null)
-  // 押した時点で「足す」にフォーカスがあったか（キーボード。ブラウザによってはマウスでも）。値の欄の Enter で送ったときは false。
-  const hadFocusOnSubmit = useRef(false)
   const { state, setKind, setScope, setStockCode, setDirection, setValue } = useAlertConditionForm(heldStocks)
   const addition = useAddAlertCondition()
   // 値の誤り（要件50）。足そうとしたときだけ確かめて出す。
@@ -92,22 +75,13 @@ export function AddAlertConditionDialog({ heldStocks, onClose }: AddAlertConditi
   const pending = addition.isPending
 
   // 送っている間は「足す」が disabled になり、フォーカスが外れる。「足す」にフォーカスがあった状態で押したときは、
-  // 失敗して押せる状態に戻ったら、「足す」にフォーカスを戻す。成功したときはダイアログごとなくなるので、ここは動かない。
-  // ただし、送っている間に利用者がほかの要素へフォーカスを移していたら、引き戻さない（ConfirmDialog と同じ条件）。
-  useEffect(() => {
-    if (!pending && hadFocusOnSubmit.current) {
-      hadFocusOnSubmit.current = false
-      const active = document.activeElement
-      if (active === null || active === document.body || active === submitRef.current) submitRef.current?.focus()
-    }
-  }, [pending])
+  // 失敗して押せる状態に戻ったら、「足す」にフォーカスを戻す（ConfirmDialog と同じ処理を共有する）。値の欄の Enter で送ったときは戻さない。
+  const rememberFocusOnSubmit = useRestoreFocusAfterPending(submitRef, pending)
   // 送っている間の Esc は、閉じさせない（ConfirmDialog と同じ処理を共有する）。
   useBlockEscapeWhile(dialogRef, pending)
 
   const stock = stockOf(state, heldStocks)
   const unit = unitLabel(state, heldStocks)
-  const options = directionOptions(state.kind)
-  const amountKind = isAmountKind(state.kind)
   const submittable = canSubmit(state, heldStocks)
   const submitError = submitErrorMessage(addition.data, addition.isError)
 
@@ -131,10 +105,9 @@ export function AddAlertConditionDialog({ heldStocks, onClose }: AddAlertConditi
       return
     }
     setValueError(null)
-    hadFocusOnSubmit.current = document.activeElement === submitRef.current
     // 送っている間は「足す」が押せなくなる。ブラウザによっては押せなくなったボタンに activeElement が残る（jsdom は blur() も効かない）ので、
-    // 送るときにフォーカスを外して、どこでも同じ動き（body に外れる）にそろえる。失敗して押せる状態に戻ったら、上の effect が「足す」に戻す。
-    if (hadFocusOnSubmit.current) submitRef.current?.blur()
+    // 送るときにフォーカスを外して、どこでも同じ動き（body に外れる）にそろえる。失敗して押せる状態に戻ったら、フォーカスを「足す」に戻す。
+    if (rememberFocusOnSubmit()) submitRef.current?.blur()
     submittingRef.current = true
     addition
       .mutateAsync({
@@ -192,78 +165,30 @@ export function AddAlertConditionDialog({ heldStocks, onClose }: AddAlertConditi
           )}
         </div>
 
-        <fieldset className="add-alert-dialog__field">
-          <legend>{SCOPE_LABEL}</legend>
-          <div className="add-alert-dialog__choices">
-            <label className="add-alert-dialog__choice">
-              <input
-                type="radio"
-                name={ids.scopeName}
-                checked={state.scope === 'all'}
-                disabled={!canSelectAll(state.kind)}
-                onChange={() => {
-                  clearErrors()
-                  setScope('all')
-                }}
-              />
-              {ALL_SCOPE_LABEL}
-            </label>
-            <label className="add-alert-dialog__choice">
-              <input
-                type="radio"
-                name={ids.scopeName}
-                checked={state.scope === 'stock'}
-                disabled={!canSelectStock(heldStocks)}
-                onChange={() => {
-                  clearErrors()
-                  setScope('stock')
-                }}
-              />
-              {STOCK_SCOPE_LABEL}
-            </label>
-            <select
-              aria-label={STOCK_SELECT_LABEL}
-              value={state.stockCode ?? ''}
-              disabled={state.scope === 'all' || !canSelectStock(heldStocks)}
-              onChange={(event) => {
-                clearErrors()
-                setStockCode(event.target.value)
-              }}
-            >
-              {heldStocks.map((held) => (
-                <option key={held.code} value={held.code}>
-                  {`${held.code} ${held.name}`}
-                </option>
-              ))}
-            </select>
-          </div>
-          {/* 対象を変えたときの注記。状態の変化として読み上げられるよう role="status" の箱に出す。 */}
-          <div role="status" className="add-alert-dialog__notes">
-            <p className="add-alert-dialog__note">{amountKind ? AMOUNT_NOTE : ALL_SCOPE_NOTE}</p>
-            {amountKind && !canSelectStock(heldStocks) && <p className="add-alert-dialog__note">{NO_HELD_NOTE}</p>}
-          </div>
-        </fieldset>
+        <AlertScopeField
+          kind={state.kind}
+          scope={state.scope}
+          stockCode={state.stockCode}
+          heldStocks={heldStocks}
+          onScopeChange={(scope) => {
+            clearErrors()
+            setScope(scope)
+          }}
+          onStockCodeChange={(stockCode) => {
+            clearErrors()
+            setStockCode(stockCode)
+          }}
+        />
 
         {state.kind !== 'peak' && (
-          <fieldset className="add-alert-dialog__field">
-            <legend>{DIRECTION_LABEL}</legend>
-            <div className="add-alert-dialog__choices">
-              {options.map((option) => (
-                <label key={option.value} className="add-alert-dialog__choice">
-                  <input
-                    type="radio"
-                    name={ids.directionName}
-                    checked={state.direction === option.value}
-                    onChange={() => {
-                      clearErrors()
-                      setDirection(option.value)
-                    }}
-                  />
-                  {option.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <AlertDirectionField
+            kind={state.kind}
+            direction={state.direction}
+            onDirectionChange={(direction) => {
+              clearErrors()
+              setDirection(direction)
+            }}
+          />
         )}
 
         <div className="add-alert-dialog__field">

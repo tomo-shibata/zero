@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import { Button } from './Button'
 import { useBlockEscapeWhile } from './useBlockEscapeWhile'
 import { useOpenAsModal } from './useOpenAsModal'
+import { useRestoreFocusAfterPending } from './useRestoreFocusAfterPending'
 import './ConfirmDialog.css'
 
 const CANCEL_BUTTON_LABEL = 'キャンセル'
@@ -55,22 +56,8 @@ export function ConfirmDialog({
   const hasDetails = details.length > 0
   const dialogRef = useOpenAsModal()
   const confirmRef = useRef<HTMLButtonElement>(null)
-  // 押した時点で確定のボタンにフォーカスがあったか（キーボード。ブラウザによってはマウスでも）。
-  const hadFocusOnConfirm = useRef(false)
-
-  // 実行中は確定のボタンが disabled になり、フォーカスが外れる。ボタンにフォーカスがあった状態で押したときは、
-  // 実行が終わって（失敗して）押せる状態に戻ったら、ボタンにフォーカスを戻す。成功したときはダイアログごとなくなるので、ここは動かない。
-  // ただし、実行中に利用者がほかの要素へフォーカスを移していたら、引き戻さない
-  // （フォーカスが無い（null・body）場合に加え、ボタン自身を含めるのは、ブラウザによっては押せなくなったボタンに activeElement が残るため）。
-  useEffect(() => {
-    if (!pending && hadFocusOnConfirm.current) {
-      hadFocusOnConfirm.current = false
-      const active = document.activeElement
-      if (active === null || active === document.body || active === confirmRef.current) {
-        confirmRef.current?.focus()
-      }
-    }
-  }, [pending])
+  // 実行中は確定のボタンが disabled になりフォーカスが外れるので、失敗して押せる状態に戻ったらフォーカスを戻す。
+  const rememberFocusOnConfirm = useRestoreFocusAfterPending(confirmRef, pending)
 
   // 実行中の Esc は、閉じさせない（cancel と keydown の両方。条件を足すダイアログと同じ処理を共有する）。
   useBlockEscapeWhile(dialogRef, pending)
@@ -120,7 +107,7 @@ export function ConfirmDialog({
           // 失敗の文を、確定のボタンの説明にする（失敗してフォーカスを戻したときに、失敗の文も読まれるように。判断44）。
           aria-describedby={error !== undefined ? errorId : undefined}
           onClick={() => {
-            hadFocusOnConfirm.current = document.activeElement === confirmRef.current
+            rememberFocusOnConfirm()
             onConfirm()
           }}
         >
