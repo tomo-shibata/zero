@@ -51,7 +51,7 @@ function renderWithAction() {
   )
 }
 
-const EMPTY_BODY = { holdings: [], totals: [], combinedTotal: null }
+const EMPTY_BODY = { holdings: [], totals: [], combinedTotal: null, managedAccounts: [] }
 const HEADING = '保有株式一覧'
 
 /** 見出し（h1）と同じ行の中（見出しの親）にあるか。 */
@@ -76,6 +76,7 @@ describe('HoldingsPage の headerActions（要件24）', () => {
         ],
         totals: [{ currency: 'JPY', valuation: '300000', excludesUnpriced: false, unrealizedGain: '50000', unrealizedGainRate: '20.0' }],
         combinedTotal: null,
+        managedAccounts: [],
       }),
     )
     renderWithAction()
