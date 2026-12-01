@@ -6,6 +6,9 @@ const LOOPBACK_LISTEN_HOSTS: readonly (string | boolean | undefined)[] = [
   '::1',
 ]
 
+/** server.hmr.host に許す値。LOOPBACK_LISTEN_HOSTS に、WebSocket の URL での IPv6 の書き方 [::1] を足したもの。 */
+const HMR_LOOPBACK_HOSTS: readonly (string | boolean | undefined)[] = [...LOOPBACK_LISTEN_HOSTS, '[::1]']
+
 /** API_PROXY_TARGET・server.origin の URL に許すホスト名（URL の hostname の形。IPv6 は角かっこ付き）。 */
 const LOOPBACK_URL_HOSTNAMES: readonly string[] = ['localhost', '127.0.0.1', '[::1]']
 
@@ -75,10 +78,12 @@ export function assertLoopbackOnly(input: LoopbackGuardInput): void {
   // Vite は server.hmr.host と server.origin のホスト名も Host の許可リストに足す（Vite 6.4.3・6.4.6 の getAdditionalAllowedHosts で確認）。
   // 足された外部のホスト名は、server.host と同じく、DNS リバインディングで /api の転送を通して資産データを読まれる原因になる。
   // Vite は偽（未設定・空）の値を無視するので、ここでも通す。
+  // hmr.host は Vite のクライアントが WebSocket の URL にそのまま入れるので、IPv6 は角かっこ付きの [::1] で書く。[::1] も許す
+  // （角かっこで始まる Host は Vite が IPv6 として先に判定するので、許可リストに足されても広がらない）。
   const hmrHost = typeof input.server.hmr === 'object' ? input.server.hmr.host : undefined
-  if (hmrHost && !LOOPBACK_LISTEN_HOSTS.includes(hmrHost)) {
+  if (hmrHost && !HMR_LOOPBACK_HOSTS.includes(hmrHost)) {
     throw new Error(
-      `server.hmr.host がループバック（localhost・127.0.0.1・::1）ではありません: ${JSON.stringify(hmrHost)}。` +
+      `server.hmr.host がループバック（localhost・127.0.0.1・::1・[::1]）ではありません: ${JSON.stringify(hmrHost)}。` +
         'Vite の allowedHosts にホストを足すと、DNS リバインディングで /api の転送を通して資産データを読まれるので、起動しません。',
     )
   }

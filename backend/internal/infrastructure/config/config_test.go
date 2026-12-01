@@ -40,7 +40,7 @@ func TestLoadAPI_正しい値と既定値(t *testing.T) {
 		wantPort        int
 		wantSchedule    bool
 	}{
-		{name: "PORT と PRICE_FETCH_SCHEDULE_ENABLED が未設定なら既定（8080・true）", port: "", scheduleEnabled: "", wantPort: 8080, wantSchedule: true},
+		{name: "PORT と PRICE_FETCH_SCHEDULE_ENABLED が空（os.Getenv で読むので未設定と同じ扱い）なら既定（8080・true）", port: "", scheduleEnabled: "", wantPort: 8080, wantSchedule: true},
 		{name: "PORT の下限 1", port: "1", scheduleEnabled: "", wantPort: 1, wantSchedule: true},
 		{name: "PORT の上限 65535", port: "65535", scheduleEnabled: "", wantPort: 65535, wantSchedule: true},
 		{name: "PORT 8081", port: "8081", scheduleEnabled: "", wantPort: 8081, wantSchedule: true},

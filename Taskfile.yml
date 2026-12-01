@@ -357,7 +357,7 @@ tasks:
       - node node_modules/vite/bin/vite.js
 
   frontend:build:
-    desc: フロントエンドを型チェック（src・test）してビルドする
+    desc: フロントエンドを型チェック（src・test・vite-guard）してビルドする
     dir: frontend
     cmds:
       - npm run build

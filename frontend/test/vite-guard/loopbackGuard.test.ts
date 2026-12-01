@@ -68,6 +68,7 @@ describe('assertLoopbackOnly: server.hmr.host（イシュー #11）', () => {
     ['host が localhost', { host: 'localhost' }],
     ['host が 127.0.0.1', { host: '127.0.0.1' }],
     ['host が ::1', { host: '::1' }],
+    ['host が [::1]（WebSocket の URL での IPv6 の書き方）', { host: '[::1]' }],
   ])('%s なら通す', (_name, hmr) => {
     const input = validInput()
     input.server.hmr = hmr
