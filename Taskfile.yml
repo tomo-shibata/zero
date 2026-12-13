@@ -144,9 +144,11 @@ tasks:
       - sqlc generate
 
   backend:dev:
-    desc: マイグレーションを適用してから API サーバーを起動する（127.0.0.1 だけで待ち受ける。ポートは PORT、既定 8080。80 では /api/ に届かない。DEV_USER_ID は users にある利用者で必須）
+    desc: マイグレーションを適用してから API サーバーを起動する（既定は 127.0.0.1 だけで待ち受ける。LISTEN_HOST・ALLOWED_HOSTS で変えられる。ポートは PORT、既定 8080。80 では /api/ に届かない。DEV_USER_ID は users にある利用者で必須）
     summary: |
-      マイグレーションを適用してから（db:migrate）、API サーバーを起動する。127.0.0.1 だけで待ち受ける。
+      マイグレーションを適用してから（db:migrate）、API サーバーを起動する。既定は 127.0.0.1 だけで待ち受ける。
+      待ち受けるアドレスは環境変数 LISTEN_HOST（IP アドレス。コンテナの中では 0.0.0.0）、/api/ で受け付ける Host は
+      ALLOWED_HOSTS（カンマ区切りの「ホスト:ポート」。既定は 127.0.0.1:<PORT>・localhost:<PORT>）で変えられる。
       接続先の DB は DATABASE_URL（既定は開発用 DB）。マイグレーションも同じ DB に適用する。
       ポートは PORT（既定 8080）。PORT=80 にはしない。ブラウザは HTTP の既定のポート 80 を Host ヘッダーに付けないが、
       /api/ の Host の許可リストはポート付き（127.0.0.1:80 など）で比べるので、/api/ がすべて 403 になる（/healthz は応答する）。

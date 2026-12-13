@@ -5,13 +5,18 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 )
 
 const (
+	// defaultListenHost は、LISTEN_HOST がないときに cmd/api が待ち受けるアドレス。
+	// 認証のない API を同じ LAN の他人に公開しないため、このマシンの中からだけ接続できる 127.0.0.1 にする（プラン 4.6）。
+	defaultListenHost = "127.0.0.1"
 	// defaultPort は、PORT がないときに cmd/api が待ち受けるポート。
 	defaultPort = 8080
 	// minPort・maxPort は、PORT に指定できるポート番号の範囲。
@@ -21,9 +26,13 @@ const (
 
 // API は、cmd/api の設定。
 type API struct {
-	Port        int       // 待ち受けるポート。PORT。既定は 8080。1〜65535
-	DatabaseURL string    // 接続先の DB。DATABASE_URL。必須
-	DevUserID   uuid.UUID // ログイン中の利用者として扱う開発用利用者。DEV_USER_ID。必須（プラン 6章の判断5）
+	Port        int    // 待ち受けるポート。PORT。既定は 8080。1〜65535
+	ListenHost  string // 待ち受けるアドレス（IP アドレスだけ）。LISTEN_HOST。既定は 127.0.0.1
+	DatabaseURL string // 接続先の DB。DATABASE_URL。必須
+	// AllowedHosts は、/api/ 以下で受け付ける Host ヘッダー（小文字の「ホスト:ポート」）。
+	// ALLOWED_HOSTS（カンマ区切り）。既定は 127.0.0.1:<PORT>・localhost:<PORT>
+	AllowedHosts []string
+	DevUserID    uuid.UUID // ログイン中の利用者として扱う開発用利用者。DEV_USER_ID。必須（プラン 6章の判断5）
 	// PriceFetchScheduleEnabled は、価格の取得処理を毎日 18:00（日本時間）に実行するか（要件 FR-15）。
 	// PRICE_FETCH_SCHEDULE_ENABLED。既定は true（プラン 4.3）
 	PriceFetchScheduleEnabled bool
@@ -32,6 +41,14 @@ type API struct {
 // LoadAPI は、cmd/api の設定を読む。
 func LoadAPI() (API, error) {
 	port, err := loadPort()
+	if err != nil {
+		return API{}, err
+	}
+	listenHost, err := loadListenHost()
+	if err != nil {
+		return API{}, err
+	}
+	allowedHosts, err := loadAllowedHosts(port)
 	if err != nil {
 		return API{}, err
 	}
@@ -49,6 +66,8 @@ func LoadAPI() (API, error) {
 	}
 	return API{
 		Port:                      port,
+		ListenHost:                listenHost,
+		AllowedHosts:              allowedHosts,
 		DatabaseURL:               databaseURL,
 		DevUserID:                 devUserID,
 		PriceFetchScheduleEnabled: scheduleEnabled,
@@ -76,7 +95,7 @@ func loadPriceFetchScheduleEnabled() (bool, error) {
 //
 // 制約: PORT=80 では /api/ に届かない（すべて 403）。ブラウザは HTTP の既定のポート 80 を Host ヘッダーに付けない
 // （"127.0.0.1" だけを送る）が、/api/ の Host の許可リストは "127.0.0.1:80" のようにポート付きで比べるため
-// （cmd/api の allowedHosts、プラン 6章の判断12）。80 は拒まずに起動する（/healthz は応答する）ので、80 以外を使う。
+// （loadAllowedHosts、プラン 6章の判断12）。80 は拒まずに起動する（/healthz は応答する）ので、80 以外を使う。
 func loadPort() (int, error) {
 	s := os.Getenv("PORT")
 	if s == "" {
@@ -87,6 +106,55 @@ func loadPort() (int, error) {
 		return 0, fmt.Errorf("環境変数 PORT は %d〜%d の整数にしてください（PORT=%q）", minPort, maxPort, s)
 	}
 	return port, nil
+}
+
+// loadListenHost は、LISTEN_HOST（cmd/api が待ち受けるアドレス）を読む。空（未設定と同じ）なら既定の 127.0.0.1。
+// IP アドレスだけを受け付ける。ホスト名・ポート付き・ゾーン付き（"::1%eth0"）は net.ParseIP が nil を返すのでエラーにする。
+// コンテナの中では、Traefik から届くように LISTEN_HOST=0.0.0.0 にする（プラン 4.6）。
+// 空を既定にするのは、PORT などと同じ決まりにするため。空でも 127.0.0.1 の側に倒れるだけで、外に開くことはない。
+func loadListenHost() (string, error) {
+	s := os.Getenv("LISTEN_HOST")
+	if s == "" {
+		return defaultListenHost, nil
+	}
+	if net.ParseIP(s) == nil {
+		return "", fmt.Errorf("環境変数 LISTEN_HOST は IP アドレスにしてください（ホスト名・ポート付き・ゾーン付きは不可。LISTEN_HOST=%q）", s)
+	}
+	return s, nil
+}
+
+// loadAllowedHosts は、ALLOWED_HOSTS（/api/ 以下で受け付ける Host ヘッダー。カンマ区切り）を読む（プラン 6章の判断12）。
+// 空（未設定と同じ）なら、このサーバーを指す名前（127.0.0.1 と、ブラウザで開くときの localhost）に port を付けたもの。
+// LISTEN_HOST には左右されない（0.0.0.0 は Host に現れないため）。
+// ブラウザは既定以外のポートを Host に必ず付けるので、ポートまで含めて比べられる。
+// 各項目は前後の空白を除いて小文字にし、「ホスト:ポート」（ホストが空でなく、ポートが 1〜65535 の数字）でなければエラーにする。
+// 空の項目（末尾のカンマなど）もエラーにする。許可リストの書き間違いに気づけるようにするため。
+func loadAllowedHosts(port int) ([]string, error) {
+	s := os.Getenv("ALLOWED_HOSTS")
+	if s == "" {
+		p := strconv.Itoa(port)
+		return []string{net.JoinHostPort(defaultListenHost, p), net.JoinHostPort("localhost", p)}, nil
+	}
+	items := strings.Split(s, ",")
+	hosts := make([]string, 0, len(items))
+	for _, item := range items {
+		host := strings.ToLower(strings.TrimSpace(item))
+		if !isHostPort(host) {
+			return nil, fmt.Errorf("環境変数 ALLOWED_HOSTS は「ホスト:ポート」（ポートは %d〜%d）のカンマ区切りにしてください（ALLOWED_HOSTS=%q）", minPort, maxPort, s)
+		}
+		hosts = append(hosts, host)
+	}
+	return hosts, nil
+}
+
+// isHostPort は、s が「ホスト:ポート」（ホストが空でなく、ポートが 1〜65535 の数字）か。
+func isHostPort(s string) bool {
+	host, portStr, err := net.SplitHostPort(s)
+	if err != nil || host == "" {
+		return false
+	}
+	port, err := strconv.Atoi(portStr)
+	return err == nil && port >= minPort && port <= maxPort
 }
 
 // LoadDatabaseURL は、DATABASE_URL（接続先の DB）を読む。cmd/migrate・cmd/api・cmd/fetch-prices が使う。
