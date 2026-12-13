@@ -417,6 +417,14 @@ tasks:
       - cmd: DATABASE_URL={{q .E2E_DATABASE_URL}} PORT={{q .E2E_API_PORT}} DEV_USER_ID={{q .E2E_DEV_USER_ID}} PRICE_FETCH_SCHEDULE_ENABLED=false LISTEN_HOST= ALLOWED_HOSTS= go run ./cmd/api
         silent: true
 
+  images:build:
+    desc: API と画面のコンテナイメージ（zero-api:local・zero-web:local）を作る（docker が必要。この PC をサーバーにするプランの 4.5）
+    cmds:
+      # ビルドの文脈はリポジトリの直下。.dockerignore が、ビルドに要るものだけを文脈に入れる。
+      # タグは手元の確認用。ghcr.io に置く名前とタグ（コミットの SHA）は .github/workflows/deploy.yml が決める。
+      - docker build -f backend/Dockerfile -t zero-api:local .
+      - docker build -f frontend/Dockerfile -t zero-web:local .
+
   check:
     desc: その PR の時点で設定済みのチェックをすべて実行する（ステップ5の合否の入口）
     cmds:
