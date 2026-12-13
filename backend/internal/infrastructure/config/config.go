@@ -148,13 +148,19 @@ func loadAllowedHosts(port int) ([]string, error) {
 }
 
 // isHostPort は、s が「ホスト:ポート」（ホストが空でなく、ポートが 1〜65535 の数字）か。
+// ポートは書き方も確かめる（先頭の + や 0 は、ブラウザが送る Host と一致しないので拒む）。
+// 角かっこは IPv6（"[::1]:18760"）だけに許す。net.JoinHostPort は IPv6 のホストにだけ角かっこを付けるので、
+// 組み直した結果が s と同じでなければ（"[localhost]:18760" など）拒む。
 func isHostPort(s string) bool {
 	host, portStr, err := net.SplitHostPort(s)
 	if err != nil || host == "" {
 		return false
 	}
 	port, err := strconv.Atoi(portStr)
-	return err == nil && port >= minPort && port <= maxPort
+	if err != nil || port < minPort || port > maxPort || portStr != strconv.Itoa(port) {
+		return false
+	}
+	return net.JoinHostPort(host, portStr) == s
 }
 
 // LoadDatabaseURL は、DATABASE_URL（接続先の DB）を読む。cmd/migrate・cmd/api・cmd/fetch-prices が使う。

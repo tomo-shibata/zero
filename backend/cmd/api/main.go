@@ -82,6 +82,11 @@ func run() error {
 		return fmt.Errorf("待ち受けを始められません: %w", err)
 	}
 
+	// ループバック以外（0.0.0.0 など）で待ち受けると、認証のない API に同じ LAN などから届く。止めはしないが、気づけるようにする。
+	if !net.ParseIP(cfg.ListenHost).IsLoopback() {
+		log.Printf("api: 警告: 外部から接続できる住所で待ち受けています（LISTEN_HOST=%s）", cfg.ListenHost)
+	}
+
 	srv := &http.Server{
 		Handler:           router.New(newDeps(pool, cfg)),
 		ReadHeaderTimeout: readHeaderTimeout,

@@ -102,6 +102,12 @@ func TestLoadAPI_要件2_LISTEN_HOSTと要件1_ALLOWED_HOSTSの不正な値は�
 		{name: "要件1: ALLOWED_HOSTS のポートが数字でない（localhost:abc）", allowedHosts: "localhost:abc"},
 		{name: "要件1: ALLOWED_HOSTS に空の項目が途中にある（a:1,,b:1）", allowedHosts: "a:1,,b:1"},
 		{name: "要件1: ALLOWED_HOSTS の末尾にカンマがある（localhost:18760,）", allowedHosts: "localhost:18760,"},
+		{name: "要件1: ALLOWED_HOSTS のポートに先頭の +（localhost:+18760。ブラウザの Host と一致しない）", allowedHosts: "localhost:+18760"},
+		{name: "要件1: ALLOWED_HOSTS のポートに先頭の 0（localhost:018760。ブラウザの Host と一致しない）", allowedHosts: "localhost:018760"},
+		{name: "要件1: ALLOWED_HOSTS の角かっこは IPv6 のときだけ（[localhost]:18760）", allowedHosts: "[localhost]:18760"},
+		{name: "要件1: ALLOWED_HOSTS が空白だけ（空ではないので既定にならずエラー）", allowedHosts: "  "},
+		{name: "要件2: LISTEN_HOST の前に空白（ \" 0.0.0.0\"。PORT と同じ決まりでエラー）", listenHost: " 0.0.0.0"},
+		{name: "要件2: LISTEN_HOST の後ろに空白（\"0.0.0.0 \"）", listenHost: "0.0.0.0 "},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
