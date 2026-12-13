@@ -53,14 +53,14 @@ jobs:
           # 判定は、ファイル名の一覧ではなく git diff --quiet の終了コードで決める。
           # 名前の一覧を grep すると、ファイルを backend/・frontend/ の外へ移したとき（移したあとの名前しか出ない）や、
           # 日本語のファイル名（引用符つきで出る）で漏れるため。
-          # 見る場所は、イメージの文脈に入るもの（backend/・frontend/・.dockerignore）と、ビルドの設定そのもの（deploy.yml）。
-          # ci.yml は含めない（検査であって、イメージの中身ではない）。
+          # 見る場所は、イメージの文脈に入るもの（backend/・frontend/・.dockerignore）だけ（要件9）。
+          # .github/ の下（deploy.yml のビルドの設定を含む）だけの変更ではイメージを作らない（基準10）。作り直したいときは backend/・frontend/ の変更と一緒に入れる。
           # 終了コード 0=差なし、1=差あり、それ以外=失敗。差なしのときだけ作らない（失敗は、作りすぎるほうに倒す）。
           rc=0
-          git diff --quiet "$BEFORE" "$AFTER" -- backend frontend .dockerignore .github/workflows/deploy.yml || rc=$?
+          git diff --quiet "$BEFORE" "$AFTER" -- backend frontend .dockerignore || rc=$?
           # 一覧はログに残すだけで、判定には使わない（日本語の名前をそのまま出すため core.quotePath=false）。
           echo "変わったファイル（見る場所だけ）:"
-          git -c core.quotePath=false diff --name-status "$BEFORE" "$AFTER" -- backend frontend .dockerignore .github/workflows/deploy.yml || true
+          git -c core.quotePath=false diff --name-status "$BEFORE" "$AFTER" -- backend frontend .dockerignore || true
           if [ "$rc" -eq 0 ]; then
             echo "images=false" >> "$GITHUB_OUTPUT"
           else
