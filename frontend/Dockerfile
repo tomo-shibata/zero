@@ -1,8 +1,9 @@
 # 画面のイメージ（この PC をサーバーにするプランの 4.5）。npm run build の結果だけを nginx（root で動かない版）で配る。
 # ビルドの文脈はリポジトリの直下: docker build -f frontend/Dockerfile .（task images:build）。
-# ベースのイメージは版とダイジェストで固定する。上げるときは、タグの最新のダイジェストを確かめて両方を書き換える。
+# ベースのイメージは、パッチ版までのタグとダイジェストで固定する。上げるときは、新しいパッチ版のタグとそのダイジェストを確かめて両方を書き換える
+# （docker buildx imagetools inspect <タグ> でダイジェストが分かる）。
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+FROM node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
 
 WORKDIR /app
 
@@ -15,7 +16,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 
 # 配るのはビルドの結果（dist）だけ。
 COPY --from=build /app/dist /usr/share/nginx/html

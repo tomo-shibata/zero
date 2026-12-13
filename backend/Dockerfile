@@ -26,7 +26,8 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/api /api
 COPY --from=build /out/migrate /migrate
 
-# root で動かさない（nonroot は UID 65532）。
-USER nonroot
+# root で動かさない。distroless の nonroot 利用者の UID・GID は 65532。
+# 名前ではなく数字で書くのは、Kubernetes の runAsNonRoot が、名前の利用者が root でないことを確かめられないため。
+USER 65532:65532
 
 ENTRYPOINT ["/api"]
