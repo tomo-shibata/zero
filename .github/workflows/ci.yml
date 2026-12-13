@@ -67,7 +67,9 @@ jobs:
           retention-days: 7
 
   # 秘密（API キー・パスワードなど）がコミットに入っていないかを、全履歴で調べる（この PC をサーバーにする要件の非機能1・基準19）。
-  # 公開リポジトリなので、一度 push した秘密は取り消せない。PR の段階で止める。
+  # 公開リポジトリでは、push した時点で秘密は誰でも読める。これは push の後に見つける仕組みで、
+  # 見つけたらその鍵を取り消して作り直す（push の前に止めるのは、GitHub の秘密のスキャンの push protection の役目）。
+  # .gitleaks.toml・.gitleaksignore・行の gitleaks:allow を足すと検査を外せるので、レビューではその増減も見る。
   # 外部のアクションは使わず、版を固定した gitleaks を、公開されているチェックサムで確かめてから使う。
   secrets:
     runs-on: ubuntu-latest
