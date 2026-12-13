@@ -12,9 +12,11 @@ permissions:
   contents: read
 
 # 同じ PR に続けて push したら、古い実行は止める。
+# PR 以外（deploy.yml から workflow_call で呼ばれる main への push）は、実行ごとに別のグループにして、取り消しも順番待ちもしない。
+# 同じグループだと、続けて push したときに前の push の検査が取り消され、そのイメージが作られないため（この PC をサーバーにするプランの 4.7）。
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

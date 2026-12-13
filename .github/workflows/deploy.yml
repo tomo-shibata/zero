@@ -97,6 +97,9 @@ jobs:
           push: true
           tags: ghcr.io/tomo-shibata/zero-api:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/tomo-shibata/zero
+          # 証明書（provenance・SBOM）のマニフェストを付けず、ダイジェストを1つのイメージのものにする（PR④ の kustomize がこの値で固定する）。
+          provenance: false
+          sbom: false
 
       - name: web のイメージを作って置く
         id: web
@@ -107,3 +110,6 @@ jobs:
           push: true
           tags: ghcr.io/tomo-shibata/zero-web:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/tomo-shibata/zero
+          # 証明書（provenance・SBOM）のマニフェストを付けず、ダイジェストを1つのイメージのものにする（PR④ の kustomize がこの値で固定する）。
+          provenance: false
+          sbom: false
