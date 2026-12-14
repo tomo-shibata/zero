@@ -30,9 +30,6 @@ import (
 )
 
 const (
-	// listenHost は、待ち受けるアドレス。認証のない API を同じ LAN の他人に公開しないため、
-	// このマシンの中からだけ接続できる 127.0.0.1 に限る（プラン 4.3、6章の判断11）。
-	listenHost = "127.0.0.1"
 	// readHeaderTimeout は、ヘッダーを送らずに接続を占有し続けるクライアント（Slowloris）を切るための上限。
 	readHeaderTimeout = 10 * time.Second
 	// idleTimeout は、keep-alive の接続が次のリクエストを送らないまま開いていられる上限。
@@ -77,10 +74,17 @@ func run() error {
 
 	// 先に待ち受けを始めてから、実際に待ち受けたアドレスをログに出す。
 	// 待ち受けに失敗した（ポートが使用中など）のに、待ち受けているとログに出ないようにするため。
+	// 待ち受けるアドレスは LISTEN_HOST。認証のない API を同じ LAN の他人に公開しないため、既定は
+	// このマシンの中からだけ接続できる 127.0.0.1 で、コンテナの中でだけ LISTEN_HOST=0.0.0.0 にする（プラン 4.6）。
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(listenHost, strconv.Itoa(cfg.Port)))
+	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.Port)))
 	if err != nil {
 		return fmt.Errorf("待ち受けを始められません: %w", err)
+	}
+
+	// ループバック以外（0.0.0.0 など）で待ち受けると、認証のない API に同じ LAN などから届く。止めはしないが、気づけるようにする。
+	if !net.ParseIP(cfg.ListenHost).IsLoopback() {
+		log.Printf("api: 警告: 外部から接続できる住所で待ち受けています（LISTEN_HOST=%s）", cfg.ListenHost)
 	}
 
 	srv := &http.Server{
@@ -135,7 +139,7 @@ func newDeps(pool *pgxpool.Pool, cfg config.API) router.Deps {
 		NotificationsHandler:   newNotificationsHandler(pool),
 		AlertConditionsHandler: newAlertConditionsHandler(pool),
 		DevUserID:              cfg.DevUserID,
-		AllowedHosts:           allowedHosts(cfg.Port),
+		AllowedHosts:           cfg.AllowedHosts,
 	}
 }
 
@@ -157,17 +161,6 @@ func newNotificationsHandler(pool *pgxpool.Pool) *handler.NotificationsHandler {
 		query.NewCountUnseenNotifications(reader),
 		command.NewMarkNotificationsSeen(write.NewNotificationRepository(pool)),
 	)
-}
-
-// allowedHosts は、/api/ 以下で受け付ける Host ヘッダーを返す（プラン 6章の判断12）。
-// このサーバーを指す名前（待ち受けている 127.0.0.1 と、ブラウザで開くときの localhost）に、待ち受けるポートを付けたものだけ。
-// ブラウザは既定以外のポートを Host に必ず付けるので、ポートまで含めて比べられる。
-func allowedHosts(port int) []string {
-	p := strconv.Itoa(port)
-	return []string{
-		net.JoinHostPort(listenHost, p),
-		net.JoinHostPort("localhost", p),
-	}
 }
 
 // startPriceFetchSchedule は、設定（PRICE_FETCH_SCHEDULE_ENABLED）で有効なら、価格の取得処理を毎日 18:00（日本時間）に

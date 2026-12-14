@@ -144,9 +144,11 @@ tasks:
       - sqlc generate
 
   backend:dev:
-    desc: マイグレーションを適用してから API サーバーを起動する（127.0.0.1 だけで待ち受ける。ポートは PORT、既定 8080。80 では /api/ に届かない。DEV_USER_ID は users にある利用者で必須）
+    desc: マイグレーションを適用してから API サーバーを起動する（既定は 127.0.0.1 だけで待ち受ける。LISTEN_HOST・ALLOWED_HOSTS で変えられる。ポートは PORT、既定 8080。80 では /api/ に届かない。DEV_USER_ID は users にある利用者で必須）
     summary: |
-      マイグレーションを適用してから（db:migrate）、API サーバーを起動する。127.0.0.1 だけで待ち受ける。
+      マイグレーションを適用してから（db:migrate）、API サーバーを起動する。既定は 127.0.0.1 だけで待ち受ける。
+      待ち受けるアドレスは環境変数 LISTEN_HOST（IP アドレス。コンテナの中では 0.0.0.0）、/api/ で受け付ける Host は
+      ALLOWED_HOSTS（カンマ区切りの「ホスト:ポート」。既定は 127.0.0.1:<PORT>・localhost:<PORT>）で変えられる。
       接続先の DB は DATABASE_URL（既定は開発用 DB）。マイグレーションも同じ DB に適用する。
       ポートは PORT（既定 8080）。PORT=80 にはしない。ブラウザは HTTP の既定のポート 80 を Host ヘッダーに付けないが、
       /api/ の Host の許可リストはポート付き（127.0.0.1:80 など）で比べるので、/api/ がすべて 403 になる（/healthz は応答する）。
@@ -404,6 +406,7 @@ tasks:
         - DEV_USER_ID は利用者A（00000000-0000-0000-0000-00000000000a）。E2E のテストは利用者A の売買履歴を入れる。
         - 株価取得の定時実行はしない（テストの途中で価格が書き換わらないように）。
       DATABASE_URL・PORT・DEV_USER_ID は呼び出し側の値を使わず、ここで決めた値で上書きする。
+      LISTEN_HOST・ALLOWED_HOSTS も呼び出し側の値を引き継がず、空（既定の 127.0.0.1 と 127.0.0.1:8081・localhost:8081）にする。
     deps: [db:up]
     dir: backend
     cmds:
@@ -411,7 +414,7 @@ tasks:
       # -recreate は DB 名が zero_e2e のときだけ動く（cmd/migrate が確かめる）。
       - cmd: DATABASE_URL={{q .E2E_DATABASE_URL}} go run ./cmd/migrate -recreate -seed db/seed/test.sql
         silent: true
-      - cmd: DATABASE_URL={{q .E2E_DATABASE_URL}} PORT={{q .E2E_API_PORT}} DEV_USER_ID={{q .E2E_DEV_USER_ID}} PRICE_FETCH_SCHEDULE_ENABLED=false go run ./cmd/api
+      - cmd: DATABASE_URL={{q .E2E_DATABASE_URL}} PORT={{q .E2E_API_PORT}} DEV_USER_ID={{q .E2E_DEV_USER_ID}} PRICE_FETCH_SCHEDULE_ENABLED=false LISTEN_HOST= ALLOWED_HOSTS= go run ./cmd/api
         silent: true
 
   check:
