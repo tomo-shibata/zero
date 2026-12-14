@@ -1,0 +1,122 @@
+# main への push で、検査 → イメージを作って ghcr.io に置く（この PC をサーバーにするプランの 4.7）。
+# PR④ で、イメージのタグを deploy/k8s に書き戻す bump ジョブを足す。
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+# 最上位は何も許さない。必要なジョブにだけ足す。
+permissions: {}
+
+# ワークフローの concurrency は付けない。GitHub の順番待ちは1件しか待てず、3件目が来ると待っていた実行が取り消されて、
+# その push の変更がイメージにならないため。
+
+jobs:
+  # PR と同じ検査（task check と gitleaks）。合格したときだけ、下のイメージを作る。
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # イメージに入るものが変わったかを調べる。変わっていなければ（docs だけの push など）、イメージは作らない。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.diff.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # push の前の版との差を取るため、全履歴で取ってくる。
+          fetch-depth: 0
+
+      - name: イメージに入るものが変わったかを調べる
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -u
+          # 前の版が分からないとき（新しいブランチ・強制の push などで、ないか全部 0 か、履歴にないとき）は、
+          # 変わったことにする。作りすぎるほうに倒す（作り損ねるより安全）。
+          if ! [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] \
+            || [[ "$BEFORE" =~ ^0{40}$ ]] \
+            || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "前の版が分からないので、イメージを作る"
+            echo "images=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 判定は、ファイル名の一覧ではなく git diff --quiet の終了コードで決める。
+          # 名前の一覧を grep すると、ファイルを backend/・frontend/ の外へ移したとき（移したあとの名前しか出ない）や、
+          # 日本語のファイル名（引用符つきで出る）で漏れるため。
+          # 見る場所は、イメージの文脈に入るもの（backend/・frontend/・.dockerignore）だけ（要件9）。
+          # .github/ の下（deploy.yml のビルドの設定を含む）だけの変更ではイメージを作らない（基準10）。作り直したいときは backend/・frontend/ の変更と一緒に入れる。
+          # 終了コード 0=差なし、1=差あり、それ以外=失敗。差なしのときだけ作らない（失敗は、作りすぎるほうに倒す）。
+          rc=0
+          git diff --quiet "$BEFORE" "$AFTER" -- backend frontend .dockerignore || rc=$?
+          # 一覧はログに残すだけで、判定には使わない（日本語の名前をそのまま出すため core.quotePath=false）。
+          echo "変わったファイル（見る場所だけ）:"
+          git -c core.quotePath=false diff --name-status "$BEFORE" "$AFTER" -- backend frontend .dockerignore || true
+          if [ "$rc" -eq 0 ]; then
+            echo "images=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "images=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # api・web のイメージを作って ghcr.io に置く。タグはコミットの SHA（latest は使わない）。
+  # needs の成功の条件は既定のまま（always() を使わない）。check が失敗したら作らない。
+  image:
+    needs: [check, changes]
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-digest: ${{ steps.api.outputs.digest }}
+      web-digest: ${{ steps.web.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ビルドのキャッシュは使わない（cache-from・cache-to を書かない。キャッシュの汚染を避けるため）。
+      # labels の source は、ghcr.io のパッケージをこのリポジトリに結びつける。
+      - name: api のイメージを作って置く
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ghcr.io/tomo-shibata/zero-api:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/tomo-shibata/zero
+          # 証明書（provenance・SBOM）のマニフェストを付けず、ダイジェストを1つのイメージのものにする（PR④ の kustomize がこの値で固定する）。
+          provenance: false
+          sbom: false
+
+      - name: web のイメージを作って置く
+        id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          tags: ghcr.io/tomo-shibata/zero-web:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/tomo-shibata/zero
+          # 証明書（provenance・SBOM）のマニフェストを付けず、ダイジェストを1つのイメージのものにする（PR④ の kustomize がこの値で固定する）。
+          provenance: false
+          sbom: false

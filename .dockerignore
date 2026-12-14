@@ -1,0 +1,38 @@
+# イメージのビルドの文脈（docker build -f backend/Dockerfile . ・ docker build -f frontend/Dockerfile .。リポジトリの直下）に入れるものを決める。
+# 許す側で書く: まず全部を除き、ビルドに要るものだけを戻す（この PC をサーバーにするプランの 4.5）。
+# 秘密や個人のデータ（*.local.*・.env・inbox/・deploy/local/）をイメージに入れないため。新しいファイルは、足さない限り入らない。
+*
+
+# backend（api と migrate のビルドに要るもの。マイグレーションの SQL は db/embed.go でプログラムに埋め込まれる）
+!backend/go.mod
+!backend/go.sum
+!backend/cmd/api
+!backend/cmd/migrate
+!backend/internal
+!backend/db/embed.go
+!backend/db/migrations
+
+# frontend（型チェックして npm run build するのに要るもの。tsconfig.json の include は src・test・vite-guard）
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src
+!frontend/test
+!frontend/vite-guard
+!frontend/nginx.conf
+
+# 戻したフォルダーの中にあっても入れないもの（上の戻す行より後に書く。あとの行が先の行に勝つ）
+**/*.local
+**/*.local.*
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/*.pem
+**/*.key
+# 以下は上で戻していないので、もともと入らない。ここに書くのは、あとで誰かが !… を足したときの保険。
+deploy/local/
+inbox/
+e2e/
