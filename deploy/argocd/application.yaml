@@ -1,0 +1,23 @@
+# Argo CD の Application「zero」。このリポジトリの deploy/k8s を読んで、名前空間 zero に同期する。
+# targetRevision の REVISION_PLACEHOLDER は、task server:install REVISION=<ブランチ名>（既定 main）が置き換えてから入れる。
+# このファイルをそのまま kubectl apply しない（REVISION_PLACEHOLDER という名前のブランチを読みに行って失敗する）。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: zero
+  namespace: argocd
+spec:
+  project: zero
+  source:
+    # 公開リポジトリなので、資格情報なしで読む。
+    repoURL: https://github.com/tomo-shibata/zero.git
+    targetRevision: REVISION_PLACEHOLDER
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: zero
+  syncPolicy:
+    # 要件15。Git から消したものは消し（prune）、クラスタの上で手で変えた差分は Git の状態に戻す（selfHeal）。
+    automated:
+      prune: true
+      selfHeal: true

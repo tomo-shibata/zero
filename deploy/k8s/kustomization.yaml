@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: zero
+resources:
+- namespace.yaml
+- configmap.yaml
+- postgres.yaml
+- migrate-job.yaml
+- api.yaml
+- web.yaml
+- ingress.yaml
+- networkpolicy.yaml
+# api と web のイメージ。GitHub Actions の bump ジョブ（.github/workflows/deploy.yml）が、ここだけを書き換える。
+# newTag がコミットの SHA、digest がイメージの中身の固定（タグは上書きできるため）。この2つを手で書き換えるときは、同じイメージの組にする。
+images:
+- digest: sha256:4705f3791f253179d6864fb96627330920c18c282a14daafd845df69cea02454
+  name: ghcr.io/tomo-shibata/zero-api
+  newName: ghcr.io/tomo-shibata/zero-api
+  newTag: d2313fbd9a1a67ff52756d6c671eee6d99d10b33
+- digest: sha256:9b9fb3ff52cd8eb27be068bfc0029ed27e34c3a319033db7a64df01c88be0a71
+  name: ghcr.io/tomo-shibata/zero-web
+  newName: ghcr.io/tomo-shibata/zero-web
+  newTag: d2313fbd9a1a67ff52756d6c671eee6d99d10b33

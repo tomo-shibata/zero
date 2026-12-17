@@ -1,0 +1,38 @@
+# ValidatingAdmissionPolicy zero-guard。Argo CD の同期の対象外（task server:install が入れる）。
+# AppProject は種類でしか絞れないので、Namespace と PersistentVolume を許したことによるすり抜けを、中身で防ぐ（プランの 4.3）。
+#   (1) 名前空間 zero の Pod Security（pod-security.kubernetes.io/enforce）を baseline 以外にする変更・ラベルを消す変更を拒む。
+#   (2) PersistentVolume の hostPath は /var/lib/zero/postgres 以外を拒む（Pod Security は PV 経由の hostPath を見ないため）。
+#       同じ理由で、ノードのフォルダーを直接さす local ボリュームの PV も拒む。
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zero-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces", "persistentvolumes"]
+  validations:
+    - expression: >-
+        request.resource.resource != 'namespaces' ||
+        object.metadata.name != 'zero' ||
+        (has(object.metadata.labels) &&
+         'pod-security.kubernetes.io/enforce' in object.metadata.labels &&
+         object.metadata.labels['pod-security.kubernetes.io/enforce'] == 'baseline')
+      message: 名前空間 zero の pod-security.kubernetes.io/enforce は baseline 以外にできません
+    - expression: >-
+        request.resource.resource != 'persistentvolumes' ||
+        (!has(object.spec.local) &&
+         (!has(object.spec.hostPath) || object.spec.hostPath.path == '/var/lib/zero/postgres'))
+      message: PersistentVolume の hostPath は /var/lib/zero/postgres だけです（local ボリュームは使えません）
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zero-guard
+spec:
+  policyName: zero-guard
+  validationActions: ["Deny"]

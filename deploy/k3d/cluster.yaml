@@ -1,0 +1,34 @@
+# この PC をサーバーにするクラスタ（k3d。k3s を Docker のコンテナで動かす）の設定（プランの 4.2）。
+# task server:install が、これで作る（k3d cluster create --config deploy/k3d/cluster.yaml）。
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: zero
+servers: 1
+agents: 0
+# k3s の版とダイジェストで固定する。Argo CD v3.6.6 が試している版（v1.36）で、ValidatingAdmissionPolicy が標準で使える。
+# 上げるときは、新しい版のタグとそのダイジェストを確かめて両方を書き換える（docker buildx imagetools inspect <タグ>）。
+image: rancher/k3s:v1.36.8-k3s1@sha256:be6b5f16c4979560eb7a6450470bff646e84e7c1f00d6cfc473c6c0894b2a834
+# Kubernetes の API は、この PC の 127.0.0.1 だけに公開する（k3d の既定は 0.0.0.0）。
+kubeAPI:
+  hostIP: "127.0.0.1"
+# 画面は 127.0.0.1:18760 だけに公開する（要件2。ほかの端末からは、この PC の LAN の住所でもつながらない）。
+# 18760 は、ロードバランサーを通して k3s の Traefik（Ingress）の 80 につながる。
+ports:
+  - port: "127.0.0.1:18760:80"
+    nodeFilters:
+      - loadbalancer
+# DB のデータは、クラスタの外の Docker のボリュームに置く（クラスタを作り直しても残る。要件7）。
+# ボリュームは task server:install が先に docker volume create で作る（k3d が作ると k3d のラベルが付いて、クラスタと一緒に消えるため）。
+volumes:
+  - volume: zero-server-pgdata:/var/lib/zero/postgres
+    nodeFilters:
+      - server:0
+# ほかのクラスタを触らないよう、kubectl の既定の context は切り替えない（kubectl には --context k3d-zero を付ける）。
+kubeconfig:
+  updateDefaultKubeconfig: true
+  switchCurrentContext: false
+options:
+  k3d:
+    wait: true
+    timeout: "300s"
