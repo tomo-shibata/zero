@@ -1,5 +1,6 @@
 # main への push で、検査 → イメージを作って ghcr.io に置く（この PC をサーバーにするプランの 4.7）。
-# PR④ で、イメージのタグを deploy/k8s に書き戻す bump ジョブを足す。
+# イメージを置いたら、そのタグ（コミットの SHA）とダイジェストを deploy/k8s/kustomization.yaml に書き戻して main にコミットする（bump ジョブ）。
+# この PC の Argo CD が、そのコミットを読んで反映する。
 name: deploy
 
 on:
@@ -120,3 +121,98 @@ jobs:
           # 証明書（provenance・SBOM）のマニフェストを付けず、ダイジェストを1つのイメージのものにする（PR④ の kustomize がこの値で固定する）。
           provenance: false
           sbom: false
+
+  # 置いたイメージのタグ（SHA）とダイジェストを、deploy/k8s/kustomization.yaml に書き戻して main にコミットする（要件10・プランの 4.7）。
+  # needs の成功の条件は既定のまま（always() を使わない）。image が飛ばされたとき・失敗したときは動かない。
+  # concurrency は付けない（ジョブの順番待ちも1件しか待てず、いちばん新しい版の bump が取り消されうるため。重なりは下の手順の「祖先」の確かめと取り直しで片づく）。
+  # 書き込みのトークンを持つので、リポジトリのスクリプト・task・npm・go は動かさない。動かすのは、版とチェックサムを固定した kustomize と git だけ。
+  bump:
+    needs: [image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      KUSTOMIZE_VERSION: v5.8.3
+      # kustomize_v5.8.3_linux_amd64.tar.gz の sha256（リリースの checksums.txt と同じ値）。上げるときは、版とチェックサムを両方書き換える。
+      KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+    steps:
+      # 手順1: main を全履歴で取ってくる（祖先の確かめに要る）。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          # push に使うので、トークンを残す（このジョブだけの例外）。
+          persist-credentials: true
+
+      - name: kustomize を入れる
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/kustomize.tar.gz" \
+            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          echo "${KUSTOMIZE_SHA256}  $RUNNER_TEMP/kustomize.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/kustomize-bin"
+          tar -xzf "$RUNNER_TEMP/kustomize.tar.gz" -C "$RUNNER_TEMP/kustomize-bin" kustomize
+          echo "$RUNNER_TEMP/kustomize-bin" >> "$GITHUB_PATH"
+
+      - name: タグを書き換えて main に push する
+        env:
+          SHA: ${{ github.sha }}
+          API_DIGEST: ${{ needs.image.outputs.api-digest }}
+          WEB_DIGEST: ${{ needs.image.outputs.web-digest }}
+        run: |
+          set -euo pipefail
+          # 外から来る値は、形を確かめてから使う。
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::コミットの SHA の形が違います"; exit 1; }
+          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::api のダイジェストの形が違います"; exit 1; }
+          [[ "$WEB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::web のダイジェストの形が違います"; exit 1; }
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # 手順4: push が重なって失敗したら、main を取り直して手順1からやり直す（3回まで。強制の push はしない）。
+          for attempt in 1 2 3; do
+            echo "::group::${attempt} 回目"
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+
+            # 今の api のタグ（SHA）を、書き換える前のマニフェストから読む。
+            current="$(kustomize build deploy/k8s | grep -oE 'ghcr\.io/tomo-shibata/zero-api:[0-9a-f]{40}' | sort -u | cut -d: -f2)"
+            if ! [[ "$current" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::deploy/k8s の api のタグ（SHA）を読めません"
+              exit 1
+            fi
+
+            # 手順2: 今のタグのコミットが、このコミットの祖先でないなら、何もしないで終わる。
+            # あとから来た古い実行が、新しい版を古い版で上書きしないため。
+            # 履歴にないコミット（強制の push で消えたなど）のときも、書き換えない（人間が kustomization.yaml のタグを直す）。
+            if ! git cat-file -e "${current}^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$current" "$SHA"; then
+              echo "今のタグ（${current}）は、このコミット（${SHA}）の祖先ではないので、書き換えません"
+              echo "::endgroup::"
+              exit 0
+            fi
+
+            # 手順3: api・web を <SHA>@sha256:<ダイジェスト> に書き換える。
+            (
+              cd deploy/k8s
+              kustomize edit set image \
+                "ghcr.io/tomo-shibata/zero-api=ghcr.io/tomo-shibata/zero-api:${SHA}@${API_DIGEST}" \
+                "ghcr.io/tomo-shibata/zero-web=ghcr.io/tomo-shibata/zero-web:${SHA}@${WEB_DIGEST}"
+            )
+            # 差分がない（同じ SHA でやり直した）ときは、コミットせずに終わる。
+            if git diff --quiet -- deploy/k8s; then
+              echo "すでに ${SHA} になっているので、コミットしません"
+              echo "::endgroup::"
+              exit 0
+            fi
+            git add deploy/k8s/kustomization.yaml
+            git commit --quiet -m "chore(deploy): ${SHA:0:7} を反映"
+            if git push origin HEAD:main; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "push に失敗しました（main が先に進んだ可能性があります）。取り直します"
+            echo "::endgroup::"
+          done
+          echo "::error::3回やり直しても push できませんでした"
+          exit 1
