@@ -43,3 +43,6 @@ Thumbs.db
 CLAUDE.md
 エージェント向けREADME.md
 docs/
+
+# この PC をサーバーにする設定の秘密（deploy/local/server.env。DB のパスワードと利用者の ID。task server:install が作る）
+/deploy/local/
