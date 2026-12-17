@@ -25,10 +25,10 @@ volumes:
     nodeFilters:
       - server:0
 # ほかのクラスタを触らないよう、kubectl の既定の context は切り替えない（kubectl には --context k3d-zero を付ける）。
-kubeconfig:
-  updateDefaultKubeconfig: true
-  switchCurrentContext: false
 options:
   k3d:
     wait: true
     timeout: "300s"
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false
