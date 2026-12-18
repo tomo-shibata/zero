@@ -27,7 +27,11 @@ spec:
     - name: target
       expression: "request.operation == 'DELETE' ? oldObject : object"
     - name: fromArgo
-      expression: "request.userInfo.username == 'system:serviceaccount:argocd:argocd-application-controller'"
+      # 同期をするのは application-controller。画面（argocd-server）からの Delete も、同じ範囲に限る。
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:argocd:argocd-application-controller',
+          'system:serviceaccount:argocd:argocd-server']
   validations:
     - expression: >-
         request.resource.resource != 'namespaces' ||
