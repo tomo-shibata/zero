@@ -10,7 +10,8 @@ resources:
 - ingress.yaml
 - networkpolicy.yaml
 # api の設定。名前の末尾に中身のハッシュが付く（zero-config-<ハッシュ>）ので、値を変えると api の Pod が作り直される。
-# api の参照（envFrom）は kustomize が書き換え、古い ConfigMap は Argo CD が prune する。
+# api の参照（envFrom）は kustomize が書き換える。古い ConfigMap は、Argo CD が同期の最後に prune する（PruneLast。
+# migrate が失敗して同期が止まったときは、消されずに残り、前の版の api の Pod が作り直されても起動できる。deploy/argocd/application.yaml）。
 # PRICE_FETCH_SCHEDULE_ENABLED=false: 値段の定時実行は止める（要件19。本物の取得元が入るまで、ダミーの終値が実際のデータに混ざらないように）。
 # LISTEN_HOST=0.0.0.0: コンテナの中では、Traefik から届くようにすべての住所で待ち受ける（外に出るのは k3d のロードバランサーの 127.0.0.1:18760 だけ）。
 # ALLOWED_HOSTS: ブラウザが送る Host（localhost:18760）を許す。ほかの Host の /api/ は 403 になる。

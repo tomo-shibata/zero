@@ -29,3 +29,9 @@ spec:
         duration: 30s
         factor: 2
         maxDuration: 5m
+    syncOptions:
+      # 消すもの（prune）は、ほかのすべてが同期されて健康になってから消す。
+      # 設定の ConfigMap（zero-config-<ハッシュ>）を変えるコミットが、失敗するマイグレーションと一緒に入ったとき、
+      # 古い ConfigMap が先に消えると、前の版の api の Pod が作り直された時に起動できなくなる（基準14）。
+      # migrate が失敗して同期が止まれば、古い ConfigMap は消されずに残る。
+      - PruneLast=true
