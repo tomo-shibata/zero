@@ -3,13 +3,24 @@ kind: Kustomization
 namespace: zero
 resources:
 - namespace.yaml
-- configmap.yaml
 - postgres.yaml
 - migrate-job.yaml
 - api.yaml
 - web.yaml
 - ingress.yaml
 - networkpolicy.yaml
+# api の設定。名前の末尾に中身のハッシュが付く（zero-config-<ハッシュ>）ので、値を変えると api の Pod が作り直される。
+# api の参照（envFrom）は kustomize が書き換え、古い ConfigMap は Argo CD が prune する。
+# PRICE_FETCH_SCHEDULE_ENABLED=false: 値段の定時実行は止める（要件19。本物の取得元が入るまで、ダミーの終値が実際のデータに混ざらないように）。
+# LISTEN_HOST=0.0.0.0: コンテナの中では、Traefik から届くようにすべての住所で待ち受ける（外に出るのは k3d のロードバランサーの 127.0.0.1:18760 だけ）。
+# ALLOWED_HOSTS: ブラウザが送る Host（localhost:18760）を許す。ほかの Host の /api/ は 403 になる。
+configMapGenerator:
+- literals:
+  - PRICE_FETCH_SCHEDULE_ENABLED=false
+  - LISTEN_HOST=0.0.0.0
+  - ALLOWED_HOSTS=localhost:18760,127.0.0.1:18760
+  - PORT=8080
+  name: zero-config
 # api と web のイメージ。GitHub Actions の bump ジョブ（.github/workflows/deploy.yml）が、ここだけを書き換える。
 # newTag がコミットの SHA、digest がイメージの中身の固定（タグは上書きできるため）。この2つを手で書き換えるときは、同じイメージの組にする。
 images:

@@ -1,9 +1,13 @@
 # アプリの名前空間。task server:install が先に作り、Argo CD があとで引き取る。
-# Pod Security の baseline で、privileged・hostPath・hostNetwork の Pod を拒む。
-# この値を baseline 以外に変えることは、ValidatingAdmissionPolicy zero-guard（deploy/argocd/zero-guard.yaml）が拒む。
+# Pod Security の baseline で、privileged・hostPath・hostNetwork の Pod を拒む（enforce）。
+# warn・audit は restricted にして、baseline は通るが restricted には足りない設定を、kubectl の警告と監査ログで気づけるようにする（拒みはしない）。
+# enforce を baseline 以外にする変更と、enforce-version を latest 以外にする変更は、
+# ValidatingAdmissionPolicy zero-guard（deploy/argocd/zero-guard.yaml）が拒む。
 apiVersion: v1
 kind: Namespace
 metadata:
   name: zero
   labels:
     pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
