@@ -21,3 +21,11 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    # 同期が失敗したら（マイグレーションの失敗・一時的な通信の失敗など）、同じコミットでも間隔を空けてやり直す（30秒から倍々で、最大5分おき。5回まで）。
+    # 尽きたら止まる（失敗し続けても、api は前の版のまま。基準14）。手で同期するときは task server:install の説明を見る。
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
