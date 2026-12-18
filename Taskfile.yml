@@ -453,7 +453,16 @@ tasks:
       REVISION: Argo CD が読むブランチ（既定 main）。マージの前に、その PR のブランチで確かめるときに使う。
         例: task server:install REVISION=feat/local-server
       クラスタを消して作り直す（task server:uninstall → task server:install）。DB のデータと server.env は残る。
-      server.env のパスワードを変えない（ボリュームの中のデータに入れなくなる）。
+      server.env のパスワードを変えない（ボリュームの中のデータに入れなくなる）。server.env がなくてボリュームがあるときは、止まって対処を伝える。
+
+      困ったとき:
+        - 同期が止まった（task server:status が OutOfSync のまま。失敗が続いて、やり直しが尽きたとき）: 原因（マイグレーションのログなど）を直して Git に入れる。
+          すぐ同期したいときは、task server:argocd の画面で Sync する。画面を使わないなら、
+          kubectl --context {{.SERVER_CONTEXT}} -n argocd patch application zero --type merge -p '{"operation":{"sync":{}}}'
+          （前の失敗した操作が Running のまま残っているときは、画面で Terminate してから）。
+        - PVC postgres-data を手で消したら、PV zero-postgres が Released のまま新しい PVC につながらない。claimRef を外す:
+          kubectl --context {{.SERVER_CONTEXT}} patch pv zero-postgres --type json -p '[{"op":"remove","path":"/spec/claimRef"}]'
+          （DB のデータはボリュームに残っている）
     vars:
       REVISION: '{{.REVISION | default "main"}}'
     preconditions:
@@ -591,7 +600,4 @@ tasks:
       - task: frontend:lint
       - task: frontend:test
       - task: frontend:build
-      - task: e2e          すぐ同期したいときは、task server:argocd の画面で Sync する。画面を使わないなら、
-          kubectl --context {{.SERVER_CONTEXT}} -n argocd patch application zero --type merge -p '{"operation":{"sync":{}}}'
-          （前の失敗した操作が Running のまま残っているときは、画面で Terminate してから）。
-
+      - task: e2e
