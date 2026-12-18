@@ -512,7 +512,7 @@ tasks:
       - kubectl --context {{.SERVER_CONTEXT}} -n zero get deployment api web -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image
 
   server:argocd:
-    desc: Argo CD の画面を http://127.0.0.1:18761 に開く（前で動き続ける。Ctrl+C で止める。利用者は admin）
+    desc: Argo CD の画面を https://127.0.0.1:18761 に開く（前で動き続ける。Ctrl+C で止める。利用者は admin）
     summary: |
       kubectl port-forward で、Argo CD の画面を https://127.0.0.1:18761 に開く（自己署名の証明書なので、ブラウザの警告を進める）。
       初期のパスワードは、Secret argocd-initial-admin-secret の password（base64）にある。
@@ -591,4 +591,7 @@ tasks:
       - task: frontend:lint
       - task: frontend:test
       - task: frontend:build
-      - task: e2e
+      - task: e2e          すぐ同期したいときは、task server:argocd の画面で Sync する。画面を使わないなら、
+          kubectl --context {{.SERVER_CONTEXT}} -n argocd patch application zero --type merge -p '{"operation":{"sync":{}}}'
+          （前の失敗した操作が Running のまま残っているときは、画面で Terminate してから）。
+

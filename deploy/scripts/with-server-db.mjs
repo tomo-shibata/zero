@@ -1,7 +1,7 @@
 // サーバーの DB に対して、手元のコマンドを1つ動かす（この PC をサーバーにするプランの 4.8）。
 //   node deploy/scripts/with-server-db.mjs <コマンド> [引数…]
 //
-// 1. kubectl port-forward を子プロセスで起こし（サーバーの postgres → 127.0.0.1:15432）、ポートが開くのを待つ。
+// 1. kubectl port-forward を子プロセスで起こし（サーバーの postgres → 127.0.0.1:15432）、kubectl が待ち受けを始めた合図（Forwarding from …）を待つ。
 // 2. server.env のパスワードで DATABASE_URL を組み立て、環境変数として子のコマンドに渡して動かす。
 // 3. 終わったとき・失敗したとき・Ctrl+C のときも、port-forward を止める。
 // コマンドの引数に @DEV_USER_ID@ と書くと、server.env の DEV_USER_ID に置き換える（USER_ID を省いたときの既定）。
@@ -61,8 +61,8 @@ async function main() {
   const forward = spawn(
     "kubectl",
     ["--context", context, "-n", namespace, "port-forward", "--address", "127.0.0.1", "svc/postgres", `${localPort}:5432`],
-    // 標準出力（接続のたびの「Handling connection」）は捨て、失敗の理由（標準エラー）だけ見せる。
-    { stdio: ["ignore", "ignore", "inherit"] },
+    // 標準出力は、待ち受けの合図（Forwarding from …）を見るために読む。失敗の理由（標準エラー）は、そのまま見せる。
+    { stdio: ["ignore", "pipe", "inherit"] },
   );
   let forwardExited = false;
   forward.once("exit", () => {
@@ -76,19 +76,36 @@ async function main() {
     }
   });
 
+  // kubectl が「Forwarding from 127.0.0.1:15432 -> 5432」と出したら、この port-forward が待ち受けを始めた合図。
+  // 別のものがそのポートを開けたのを、port-forward のものと取り違えないよう、ポートが開いたかではなく、この行で判断する。
+  // そのあとも標準出力を読み捨てる（接続のたびの「Handling connection」で、パイプが詰まって止まらないように）。
+  let listening = false;
+  let pending = "";
+  forward.stdout.setEncoding("utf8");
+  forward.stdout.on("data", (chunk) => {
+    if (listening) {
+      return;
+    }
+    pending += chunk;
+    if (pending.includes(`Forwarding from 127.0.0.1:${localPort} `)) {
+      listening = true;
+      pending = "";
+    }
+  });
+
   const deadline = Date.now() + waitMs;
-  while (!(await canConnect(localPort))) {
+  while (!listening) {
     if (forwardExited) {
       fail("port-forward が終わりました（クラスタ k3d-zero は動いていますか。task server:status で確かめられます）");
     }
     if (Date.now() > deadline) {
-      fail(`${waitMs / 1000}秒待っても 127.0.0.1:${localPort} が開きません`);
+      fail(`${waitMs / 1000}秒待っても、port-forward が 127.0.0.1:${localPort} で待ち受けを始めません`);
     }
-    await sleep(200);
+    await sleep(100);
   }
-  // 開いたあとに port-forward がすぐ落ちていないか（別のものが開いたのではないか）を確かめる。
+  // 合図のあと、port-forward がすぐ落ちていないかも確かめる。
   await sleep(300);
-  if (forwardExited) {
+  if (forwardExited || !(await canConnect(localPort))) {
     fail("port-forward がすぐに終わりました");
   }
 

@@ -35,7 +35,9 @@ export function readServerEnv() {
     throw new Error("deploy/local/server.env がありません。先に task server:install を実行してください");
   }
   const values = {};
-  for (const line of readFileSync(serverEnvPath, "utf8").split(/\r?\n/)) {
+  // 先頭の BOM（メモ帳などが付ける）と、行末の CR（CRLF）は除く。
+  const text = readFileSync(serverEnvPath, "utf8").replace(/^\uFEFF/, "");
+  for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#")) {
       continue;

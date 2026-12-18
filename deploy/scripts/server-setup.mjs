@@ -8,12 +8,26 @@
 //   argocd-manifest <版> <sha256>   Argo CD の公式の install.yaml を取ってきて、sha256 を確かめてから標準出力に出す
 //   wait-ui                         http://localhost:18760/ ・ /holdings ・ /api/holdings が 200 を返すまで待つ
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { initServerEnv, readServerEnv } from "./server-env.mjs";
+import { initServerEnv, readServerEnv, serverEnvPath } from "./server-env.mjs";
+
+// DB のデータを置く Docker のボリューム（deploy/k3d/cluster.yaml と Taskfile の docker volume create と同じ名前）。
+const dataVolume = "zero-server-pgdata";
+
+// ボリュームがあるか（docker volume inspect が成功するか）。
+function dataVolumeExists() {
+  try {
+    execFileSync("docker", ["volume", "inspect", dataVolume], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -31,11 +45,22 @@ function write(text) {
 
 const commands = {
   "init-env"() {
-    if (initServerEnv()) {
-      console.error("server-setup: deploy/local/server.env を作りました（git には入れません）");
-    } else {
+    if (existsSync(serverEnvPath)) {
+      // あるときも、中身を確かめて、壊れていたら最初に止める（あとの手順で新しい Secret が壊れた値になるのを防ぐ）。
+      readServerEnv();
       console.error("server-setup: deploy/local/server.env はあるので、そのまま使います");
+      return;
     }
+    // server.env がないのにボリュームがあると、新しいパスワードを作っても、ボリュームの中の DB に入れなくなる。
+    if (dataVolumeExists()) {
+      fail(
+        `deploy/local/server.env がありませんが、DB のデータのボリューム ${dataVolume} は残っています。新しいパスワードでは、このデータに入れません。\n` +
+          "  - データを残すとき: 元の deploy/local/server.env を戻してください（バックアップは取っていません。なければ、データには入れません）\n" +
+          `  - データを捨てて作り直すとき: docker volume rm ${dataVolume} を実行してから、もう一度やり直してください（DB のデータは消えます）`,
+      );
+    }
+    initServerEnv();
+    console.error("server-setup: deploy/local/server.env を作りました（git には入れません）");
   },
 
   secrets() {
