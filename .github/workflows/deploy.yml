@@ -142,7 +142,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          # トークンは残さない。push の直前の手順だけが、env で受け取って使う（ほかの手順・kustomize が読めないように）。
+          # トークンは残さない（checkout の設定に入れない）。トークンを使うのは、下の手順の git push だけ。
           persist-credentials: false
 
       - name: kustomize を入れる
@@ -163,6 +163,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # トークンは、環境変数から外して、このシェルの変数にだけ持つ。kustomize・git fetch・git commit などの子のプロセスに渡らず、
+          # 使うのは最後の git push のコマンドだけ（環境変数のままだと、起動するすべてのコマンドから読める）。
+          push_token="$GITHUB_TOKEN"
+          unset GITHUB_TOKEN
           # 外から来る値は、形を確かめてから使う。
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::コミットの SHA の形が違います"; exit 1; }
           [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::api のダイジェストの形が違います"; exit 1; }
@@ -224,7 +228,7 @@ jobs:
             git add deploy/k8s/kustomization.yaml
             git commit --quiet -m "chore(deploy): ${SHA:0:7} を反映"
             # トークンは、この push のコマンドにだけ渡す（GitHub がログでは伏せる。git の出力にも URL の資格情報は出ない）。
-            if git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main; then
+            if git push "https://x-access-token:${push_token}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main; then
               echo "::endgroup::"
               exit 0
             fi
