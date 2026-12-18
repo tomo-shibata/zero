@@ -55,7 +55,7 @@ async function main() {
 
   // すでに使われているポートには、つながない。ほかのものにつながったまま、サーバーの DB だと思って書き込むのを防ぐ。
   if (await canConnect(localPort)) {
-    fail(`127.0.0.1:${localPort} はすでに使われています（task server:db:forward などが動いていませんか）。止めてからやり直してください`);
+    fail(`127.0.0.1:${localPort} はすでに使われています（task server:db:forward が動いているか、前回の port-forward の kubectl が残っていませんか）。止めてからやり直してください`);
   }
 
   const forward = spawn(

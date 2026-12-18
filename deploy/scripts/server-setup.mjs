@@ -17,9 +17,12 @@ import { initServerEnv, readServerEnv } from "./server-env.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
+// 失敗は例外で上げ、いちばん外で終了コードを 1 にする。process.exit を使わないのは、
+// 通信（fetch）の後始末の途中で呼ぶと、Windows の Node が内部のエラー（Assertion failed）で落ちるため。
+class Failure extends Error {}
+
 function fail(message) {
-  console.error(`server-setup: ${message}`);
-  process.exit(1);
+  throw new Failure(message);
 }
 
 function write(text) {
@@ -59,11 +62,12 @@ const commands = {
       fail("REVISION は、英数字・. _ / - だけのブランチ名かタグ名にしてください");
     }
     const template = readFileSync(resolve(repoRoot, "deploy", "argocd", "application.yaml"), "utf8");
-    if (!template.includes("REVISION_PLACEHOLDER")) {
-      fail("application.yaml に REVISION_PLACEHOLDER がありません");
+    const line = "targetRevision: REVISION_PLACEHOLDER";
+    if (template.split(line).length !== 2) {
+      fail(`application.yaml に「${line}」の行が1つだけありません`);
     }
     // 置き換えは関数で渡す（$ を含む文字列が特別な意味にならないように）。
-    write(template.replaceAll("REVISION_PLACEHOLDER", () => revision));
+    write(template.replace(line, () => `targetRevision: ${revision}`));
   },
 
   async "argocd-manifest"(version, sha256) {
@@ -116,11 +120,12 @@ const commands = {
 };
 
 const [name, ...args] = process.argv.slice(2);
-if (!name || !Object.hasOwn(commands, name)) {
-  fail(`サブコマンドを指定してください: ${Object.keys(commands).join(" ")}`);
-}
 try {
+  if (!name || !Object.hasOwn(commands, name)) {
+    fail(`サブコマンドを指定してください: ${Object.keys(commands).join(" ")}`);
+  }
   await commands[name](...args);
 } catch (err) {
-  fail(err.message);
+  console.error(`server-setup: ${err.message}`);
+  process.exitCode = 1;
 }
