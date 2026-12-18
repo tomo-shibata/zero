@@ -142,8 +142,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          # push に使うので、トークンを残す（このジョブだけの例外）。
-          persist-credentials: true
+          # トークンは残さない。push の直前の手順だけが、env で受け取って使う（ほかの手順・kustomize が読めないように）。
+          persist-credentials: false
 
       - name: kustomize を入れる
         run: |
@@ -160,6 +160,7 @@ jobs:
           SHA: ${{ github.sha }}
           API_DIGEST: ${{ needs.image.outputs.api-digest }}
           WEB_DIGEST: ${{ needs.image.outputs.web-digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           # 外から来る値は、形を確かめてから使う。
@@ -171,15 +172,30 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           # 手順4: push が重なって失敗したら、main を取り直して手順1からやり直す（3回まで。強制の push はしない）。
+          # 取り直しの失敗（一時的な通信の失敗）も、やり直しの対象にする。失敗のあとは、少し待つ。
           for attempt in 1 2 3; do
             echo "::group::${attempt} 回目"
-            git fetch --quiet origin main
-            git reset --quiet --hard origin/main
+            if ! git fetch --quiet origin main || ! git reset --quiet --hard origin/main; then
+              echo "main を取れませんでした"
+              echo "::endgroup::"
+              sleep $((attempt * 5))
+              continue
+            fi
 
-            # 今の api のタグ（SHA）を、書き換える前のマニフェストから読む。
-            current="$(kustomize build deploy/k8s | grep -oE 'ghcr\.io/tomo-shibata/zero-api:[0-9a-f]{40}' | sort -u | cut -d: -f2)"
+            # 今の api のタグ（SHA）を、deploy/k8s/kustomization.yaml の images から直接読む（kustomize を通さない）。
+            # kustomize edit が書く形（images の1つが「- digest:」「  name:」「  newName:」「  newTag:」の行）を、名前が zero-api の項目だけ見る。
+            # 読めなければ（0個・2個以上・形が違う）、何も書き換えずに失敗にする。
+            current="$(awk '
+              function flush() { if (name == "ghcr.io/tomo-shibata/zero-api" && tag != "") { print tag } name = ""; tag = "" }
+              /^images:/ { in_images = 1; next }
+              in_images && /^[^ -]/ { flush(); in_images = 0 }
+              in_images && /^- / { flush() }
+              in_images && /^(- | +)name: / { sub(/^(- | +)name: */, ""); name = $0 }
+              in_images && /^(- | +)newTag: / { sub(/^(- | +)newTag: */, ""); tag = $0 }
+              END { flush() }
+            ' deploy/k8s/kustomization.yaml || true)"
             if ! [[ "$current" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::deploy/k8s の api のタグ（SHA）を読めません"
+              echo "::error::deploy/k8s/kustomization.yaml から、api の今のタグ（SHA）を読めません"
               exit 1
             fi
 
@@ -207,12 +223,14 @@ jobs:
             fi
             git add deploy/k8s/kustomization.yaml
             git commit --quiet -m "chore(deploy): ${SHA:0:7} を反映"
-            if git push origin HEAD:main; then
+            # トークンは、この push のコマンドにだけ渡す（GitHub がログでは伏せる。git の出力にも URL の資格情報は出ない）。
+            if git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main; then
               echo "::endgroup::"
               exit 0
             fi
             echo "push に失敗しました（main が先に進んだ可能性があります）。取り直します"
             echo "::endgroup::"
+            sleep $((attempt * 5))
           done
           echo "::error::3回やり直しても push できませんでした"
           exit 1
