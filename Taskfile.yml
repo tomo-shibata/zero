@@ -455,7 +455,7 @@ tasks:
       クラスタを消して作り直す（task server:uninstall → task server:install）。DB のデータと server.env は残る。
       server.env のパスワードを変えない（ボリュームの中のデータに入れなくなる）。server.env がなくてボリュームがあるときは、止まって対処を伝える。
 
-      困ったとき:
+      困ったとき（下の kubectl の例は、Git Bash か PowerShell 7.3 以降で実行する。Windows PowerShell 5.1 では、引数の中の " が消えて動かない）:
         - 同期が止まった（task server:status が OutOfSync のまま。失敗が続いて、やり直しが尽きたとき）: 原因（マイグレーションのログなど）を直して Git に入れる。
           すぐ同期したいときは、task server:argocd の画面で Sync する。画面を使わないなら、
           kubectl --context {{.SERVER_CONTEXT}} -n argocd patch application zero --type merge -p '{"operation":{"sync":{}}}'
