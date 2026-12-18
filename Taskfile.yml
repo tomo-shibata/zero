@@ -17,6 +17,13 @@ vars:
   E2E_API_PORT: "8081"
   # E2E の API がログイン中の利用者として扱う利用者A（db/seed/test.sql）。e2e/fixtures/db.ts の USER_A_ID と合わせる。
   E2E_DEV_USER_ID: 00000000-0000-0000-0000-00000000000a
+  # この PC をサーバーにするクラスタ（deploy/k3d/cluster.yaml の名前 zero）の kubectl の context。
+  # server:* の kubectl には必ずこれを付ける（ほかのクラスタを触らないため。k3d は kubectl の既定の context を切り替えない設定にしてある）。
+  SERVER_CONTEXT: k3d-zero
+  # Argo CD の版と、その公式の install.yaml の sha256（server:install が、取ってきたものがこれと同じか確かめてから入れる）。
+  # 上げるときは、版を変えて install.yaml の sha256 を確かめ直す（curl -sL https://raw.githubusercontent.com/argoproj/argo-cd/<版>/manifests/install.yaml | sha256sum）。
+  ARGOCD_VERSION: v3.6.6
+  ARGOCD_SHA256: 5c6cc5d6f5ceb096106c593680ef0b99c49e70a0186bc8cd6f8c8ea868025d5e
 
 tasks:
   setup:
@@ -424,6 +431,163 @@ tasks:
       # タグは手元の確認用。ghcr.io に置く名前とタグ（コミットの SHA）は .github/workflows/deploy.yml が決める。
       - docker build -f backend/Dockerfile -t zero-api:local .
       - docker build -f frontend/Dockerfile -t zero-web:local .
+
+  # ---- この PC をサーバーにする（deploy/ 以下。プランの 4.8）----
+  # 開発用の db:*・trades:import などとは名前を分ける（要件17。接続先を間違えて開発用の DB に入れないため）。
+  # server:* は、マイグレーションを当てない。db:up（開発用の compose）にも依存しない。
+  # 手元の作業中のブランチのマイグレーションをサーバーの DB に入れると、あとで main のマイグレーションが「抜けた版」として失敗し、
+  # 同期が止まるため。マイグレーションは、Argo CD が動かす migrate の Job だけが当てる。
+  # kubectl には必ず --context {{.SERVER_CONTEXT}} を付ける。秘密（deploy/local/server.env の値）は、コマンドの文字列に入れない
+  # （node のスクリプトが標準出力に出した Secret の JSON を、kubectl の標準入力に渡す）。
+
+  server:install:
+    desc: サーバー（k3d のクラスタ・Argo CD・アプリ）を作って、画面（http://localhost:18760/）が開けるまで待つ（作り直しも同じ。DB のデータは残る）
+    summary: |
+      次を順に行う。すでにあるものは作り直さない（何度実行してもよい）。
+        1. docker・k3d・kubectl・node があるか確かめる
+        2. deploy/local/server.env（DB のパスワードと利用者の ID。git に入れない）がなければ作る
+        3. Docker のボリューム zero-server-pgdata（DB のデータ）を作る → クラスタ zero を作る（deploy/k3d/cluster.yaml）
+        4. Argo CD を、固定の版（{{.ARGOCD_VERSION}}）の公式のマニフェストで入れる（sha256 を確かめてから）
+        5. ValidatingAdmissionPolicy zero-guard → 名前空間 zero → Secret（server.env の値）→ AppProject と Application を入れる
+        6. Argo CD の同期とアプリの準備を待ち、利用者の行を入れ、画面が開けることを確かめる
+      REVISION: Argo CD が読むブランチ（既定 main）。マージの前に、その PR のブランチで確かめるときに使う。
+        例: task server:install REVISION=feat/local-server
+      クラスタを消して作り直す（task server:uninstall → task server:install）。DB のデータと server.env は残る。
+      server.env のパスワードを変えない（ボリュームの中のデータに入れなくなる）。server.env がなくてボリュームがあるときは、止まって対処を伝える。
+
+      困ったとき（下の kubectl の例は、Git Bash か PowerShell 7.3 以降で実行する。Windows PowerShell 5.1 では、引数の中の " が消えて動かない）:
+        - 同期が止まった（task server:status が OutOfSync のまま。失敗が続いて、やり直しが尽きたとき）: 原因（マイグレーションのログなど）を直して Git に入れる。
+          すぐ同期したいときは、task server:argocd の画面で Sync する。画面を使わないなら、
+          kubectl --context {{.SERVER_CONTEXT}} -n argocd patch application zero --type merge -p '{"operation":{"sync":{}}}'
+          （前の失敗した操作が Running のまま残っているときは、画面で Terminate してから）。
+        - PVC postgres-data を手で消したら、PV zero-postgres が Released のまま新しい PVC につながらない。claimRef を外す:
+          kubectl --context {{.SERVER_CONTEXT}} patch pv zero-postgres --type json -p '[{"op":"remove","path":"/spec/claimRef"}]'
+          （DB のデータはボリュームに残っている）
+    vars:
+      REVISION: '{{.REVISION | default "main"}}'
+    preconditions:
+      - sh: command -v docker
+        msg: docker がありません（Docker Desktop を入れてください）
+      - sh: command -v k3d
+        msg: k3d がありません（winget install k3d.k3d）
+      - sh: command -v kubectl
+        msg: kubectl がありません（Docker Desktop に付いています）
+      - sh: command -v node
+        msg: node がありません
+      - sh: docker info > /dev/null 2>&1
+        msg: Docker につながりません（Docker Desktop を起動してください）
+    # パイプの左側（node のスクリプト）が失敗したときも、全体を失敗にする。
+    set: [pipefail]
+    cmds:
+      - node deploy/scripts/server-setup.mjs init-env
+      - docker volume create zero-server-pgdata
+      # なければ作る。あれば、止まっていても動かす（すでに動いていれば何もしない）。
+      - k3d cluster get zero > /dev/null 2>&1 || k3d cluster create --config deploy/k3d/cluster.yaml
+      - k3d cluster start zero --wait
+      - kubectl --context {{.SERVER_CONTEXT}} wait --for=condition=Ready node --all --timeout=180s
+      # Argo CD。CRD が大きいので、サーバー側の apply にする。
+      - kubectl --context {{.SERVER_CONTEXT}} create namespace argocd --dry-run=client -o yaml | kubectl --context {{.SERVER_CONTEXT}} apply -f -
+      - node deploy/scripts/server-setup.mjs argocd-manifest {{q .ARGOCD_VERSION}} {{q .ARGOCD_SHA256}} | kubectl --context {{.SERVER_CONTEXT}} apply --server-side --force-conflicts -n argocd -f -
+      - kubectl --context {{.SERVER_CONTEXT}} wait --for=condition=Established crd/applications.argoproj.io crd/appprojects.argoproj.io --timeout=120s
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd wait --for=condition=Available deployment --all --timeout=300s
+      # Argo CD の同期の対象外のもの（zero-guard・名前空間・Secret）。名前空間は、あとで Argo CD が引き取る。
+      - kubectl --context {{.SERVER_CONTEXT}} apply -f deploy/argocd/zero-guard.yaml
+      - kubectl --context {{.SERVER_CONTEXT}} apply -f deploy/k8s/namespace.yaml
+      # Secret は、値を標準入力で渡す。--server-side にするのは、client 側の apply が、値を注釈（last-applied）に残すため。
+      - cmd: node deploy/scripts/server-setup.mjs secrets | kubectl --context {{.SERVER_CONTEXT}} apply --server-side --force-conflicts -f -
+        silent: true
+      - kubectl --context {{.SERVER_CONTEXT}} apply -f deploy/argocd/appproject.yaml
+      - node deploy/scripts/server-setup.mjs application {{q .REVISION}} | kubectl --context {{.SERVER_CONTEXT}} apply -f -
+      # Argo CD が読んで同期し（postgres → migrate → api・web）、準備ができるまで待つ。
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd wait --for=jsonpath='{.status.sync.status}'=Synced application/zero --timeout=900s
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd wait --for=jsonpath='{.status.health.status}'=Healthy application/zero --timeout=900s
+      # 利用者の行（要件3。マイグレーションのあとでないと users がない）。
+      - node deploy/scripts/server-setup.mjs user-sql | kubectl --context {{.SERVER_CONTEXT}} -n zero exec -i postgres-0 -- psql -U zero -d zero -X -v ON_ERROR_STOP=1
+      - node deploy/scripts/server-setup.mjs wait-ui
+
+  server:uninstall:
+    desc: サーバーのクラスタを消す（DB のデータ（Docker のボリューム zero-server-pgdata）と deploy/local/server.env は残る）
+    preconditions:
+      - sh: command -v k3d
+        msg: k3d がありません（winget install k3d.k3d）
+    cmds:
+      - k3d cluster delete zero
+
+  server:status:
+    desc: Argo CD の同期の状態と、api・web のイメージ（タグとダイジェスト）を出す
+    cmds:
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd get application zero -o custom-columns=NAME:.metadata.name,BRANCH:.spec.source.targetRevision,SYNC:.status.sync.status,HEALTH:.status.health.status,COMMIT:.status.sync.revision
+      - kubectl --context {{.SERVER_CONTEXT}} -n zero get deployment api web -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image
+
+  server:argocd:
+    desc: Argo CD の画面を https://127.0.0.1:18761 に開く（前で動き続ける。Ctrl+C で止める。利用者は admin）
+    summary: |
+      kubectl port-forward で、Argo CD の画面を https://127.0.0.1:18761 に開く（自己署名の証明書なので、ブラウザの警告を進める）。
+      初期のパスワードは、Secret argocd-initial-admin-secret の password（base64）にある。
+        kubectl --context {{.SERVER_CONTEXT}} -n argocd get secret argocd-initial-admin-secret -o jsonpath={.data.password}
+    cmds:
+      - kubectl --context {{.SERVER_CONTEXT}} -n argocd port-forward --address 127.0.0.1 svc/argocd-server 18761:443
+
+  server:db:forward:
+    desc: サーバーの DB を 127.0.0.1:15432 に port-forward する（前で動き続ける。Ctrl+C で止める）
+    summary: |
+      別の端末で psql などをつなぐための port-forward。利用者 zero・DB 名 zero・パスワードは deploy/local/server.env の POSTGRES_PASSWORD。
+      動かしている間は、server:*:import は使えない（同じポートを使うため。使おうとするとエラーで止まる）。
+    cmds:
+      - kubectl --context {{.SERVER_CONTEXT}} -n zero port-forward --address 127.0.0.1 svc/postgres 15432:5432
+
+  server:seed:
+    desc: SQL のファイル（backend/db/seed/*.local.sql など）を、サーバーの DB に流す（FILE が必須。1つのトランザクションで流す）
+    summary: |
+      FILE の SQL（DML）を、kubectl exec で postgres の psql に標準入力で流す（task db:seed と同じく、BEGIN・COMMIT は書かない）。
+        例: task server:seed FILE=backend/db/seed/my.local.sql
+      FILE の相対パスは、task を実行したディレクトリからのパス。マイグレーションは当てない（Argo CD の migrate の Job だけが当てる）。
+    requires:
+      vars: [FILE]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmds:
+      - kubectl --context {{.SERVER_CONTEXT}} -n zero exec -i postgres-0 -- psql -U zero -d zero -X -v ON_ERROR_STOP=1 --single-transaction < {{q .FILE}}
+
+  server:trades:import:
+    desc: 売買履歴の CSV を、サーバーの DB に取り込む（CSV_FILE が必須。USER_ID の既定は server.env の DEV_USER_ID。その利用者の売買履歴は全部入れ替わる）
+    summary: |
+      task trades:import と同じ取り込みを、サーバーの DB に対して1つのコマンドで行う。
+      node のスクリプト（deploy/scripts/with-server-db.mjs）が port-forward を起こして、go run を動かし、終わったら port-forward を止める。
+        例: task server:trades:import CSV_FILE=trades.local.csv
+      マイグレーションは当てない（開発用の db:migrate を呼ばない）。CSV の書き方・終了コードは task trades:import と同じ。
+    dir: backend
+    cmds:
+      # @DEV_USER_ID@ は、スクリプトが server.env の DEV_USER_ID に置き換える（USER_ID を省いたとき）。
+      # CSV_FILE・USER_WORKING_DIR は q で引用して渡す（trades:import と同じ）。
+      - node ../deploy/scripts/with-server-db.mjs go run ./cmd/import-trades -csv {{q (.CSV_FILE | default "")}} -user {{q (.USER_ID | default "@DEV_USER_ID@")}} -workdir {{q .USER_WORKING_DIR}}
+
+  server:prices:import:
+    desc: 価格の CSV の終値を、サーバーの DB に今日（日本時間）の終値として登録する（CSV_FILE が必須）
+    summary: |
+      task prices:import と同じ登録を、サーバーの DB に対して1つのコマンドで行う（接続の仕組みは server:trades:import と同じ）。
+        例: task server:prices:import CSV_FILE=prices.local.csv
+    dir: backend
+    cmds:
+      - node ../deploy/scripts/with-server-db.mjs go run ./cmd/import-prices -csv {{q (.CSV_FILE | default "")}} -workdir {{q .USER_WORKING_DIR}}
+
+  server:splits:import:
+    desc: 分割の CSV で、サーバーの DB の登録済みの分割をすべて入れ替える（CSV_FILE が必須）
+    summary: |
+      task splits:import と同じ入れ替えを、サーバーの DB に対して1つのコマンドで行う（接続の仕組みは server:trades:import と同じ）。
+        例: task server:splits:import CSV_FILE=splits.local.csv
+    dir: backend
+    cmds:
+      - node ../deploy/scripts/with-server-db.mjs go run ./cmd/import-splits -csv {{q (.CSV_FILE | default "")}} -workdir {{q .USER_WORKING_DIR}}
+
+  server:managed:import:
+    desc: おまかせ運用の CSV を、サーバーの DB の指定した利用者の口座と記録として取り込む（CSV_FILE が必須。USER_ID の既定は server.env の DEV_USER_ID）
+    summary: |
+      task managed:import と同じ取り込みを、サーバーの DB に対して1つのコマンドで行う（接続の仕組みは server:trades:import と同じ）。
+        例: task server:managed:import CSV_FILE=managed.local.csv
+    dir: backend
+    cmds:
+      - node ../deploy/scripts/with-server-db.mjs go run ./cmd/import-managed -csv {{q (.CSV_FILE | default "")}} -user {{q (.USER_ID | default "@DEV_USER_ID@")}} -workdir {{q .USER_WORKING_DIR}}
 
   check:
     desc: その PR の時点で設定済みのチェックをすべて実行する（ステップ5の合否の入口）

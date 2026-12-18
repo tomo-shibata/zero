@@ -1,0 +1,35 @@
+# Argo CD の AppProject「zero」。Argo CD は cluster-admin 相当で動くので、main に書ける人が PC 全体を握れないよう、
+# 読む場所・置く場所・置ける種類を絞る（プランの 4.3）。
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: zero
+  namespace: argocd
+spec:
+  description: この PC のサーバー（zero）のアプリ
+  # このリポジトリだけを読む。
+  sourceRepos:
+    - https://github.com/tomo-shibata/zero.git
+  # 名前空間 zero だけに置く。
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: zero
+  # クラスタ全体のリソースは、Namespace と PersistentVolume だけ。
+  # この2つを許したことによるすり抜け（Pod Security のラベルの変更・PV 経由の hostPath）は、zero-guard が防ぐ。
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: ""
+      kind: PersistentVolume
+  # 権限や上限に関わるものは置けない（権限を広げたり、上限を外したりできないように）。
+  namespaceResourceBlacklist:
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange

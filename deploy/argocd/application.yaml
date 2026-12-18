@@ -1,0 +1,37 @@
+# Argo CD の Application「zero」。このリポジトリの deploy/k8s を読んで、名前空間 zero に同期する。
+# targetRevision の REVISION_PLACEHOLDER は、task server:install REVISION=<ブランチ名>（既定 main）が置き換えてから入れる。
+# このファイルをそのまま kubectl apply しない（REVISION_PLACEHOLDER という名前のブランチを読みに行って失敗する）。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: zero
+  namespace: argocd
+spec:
+  project: zero
+  source:
+    # 公開リポジトリなので、資格情報なしで読む。
+    repoURL: https://github.com/tomo-shibata/zero.git
+    targetRevision: REVISION_PLACEHOLDER
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: zero
+  syncPolicy:
+    # 要件15。Git から消したものは消し（prune）、クラスタの上で手で変えた差分は Git の状態に戻す（selfHeal）。
+    automated:
+      prune: true
+      selfHeal: true
+    # 同期が失敗したら（マイグレーションの失敗・一時的な通信の失敗など）、同じコミットでも間隔を空けてやり直す（30秒から倍々で、最大5分おき。5回まで）。
+    # 尽きたら止まる（失敗し続けても、api は前の版のまま。基準14）。手で同期するときは task server:install の説明を見る。
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      # 消すもの（prune）は、ほかのすべてが同期されて健康になってから消す。
+      # 設定の ConfigMap（zero-config-<ハッシュ>）を変えるコミットが、失敗するマイグレーションと一緒に入ったとき、
+      # 古い ConfigMap が先に消えると、前の版の api の Pod が作り直された時に起動できなくなる（基準14）。
+      # migrate が失敗して同期が止まれば、古い ConfigMap は消されずに残る。
+      - PruneLast=true

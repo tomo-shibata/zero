@@ -1,0 +1,70 @@
+# ValidatingAdmissionPolicy zero-guard。Argo CD の同期の対象外（task server:install が入れる）。
+# AppProject は種類でしか絞れないので、Namespace と PersistentVolume を許したことによるすり抜けを、中身で防ぐ（プランの 4.3）。
+#   (1) 名前空間 zero の Pod Security を弱める変更を拒む: enforce は baseline のまま、enforce-version は latest（または付けない）のまま。
+#   (2) PersistentVolume は、hostPath が /var/lib/zero/postgres のものだけ許す（Pod Security は PV 経由の hostPath を見ないため。
+#       local ボリュームなど、ほかの種類はすべて拒む）。
+#   (3) 名前空間 zero の Service は ClusterIP だけ（LoadBalancer・NodePort・ExternalName・externalIPs でノードのポートに出さない）。
+#   (4) Argo CD の同期（argocd-application-controller）は、Namespace は zero だけ、PersistentVolume は zero-postgres だけ作る・変える・消せる。
+#       Namespace を AppProject で許しているので、これがないと、Git に argocd などの Namespace を足して取り込ませ、prune で消せてしまう。
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: zero-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["namespaces", "persistentvolumes"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["services"]
+  variables:
+    # 消すときは object がないので、oldObject の名前で見る。
+    - name: target
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+    - name: fromArgo
+      # 同期をするのは application-controller。画面（argocd-server）からの Delete も、同じ範囲に限る。
+      expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:argocd:argocd-application-controller',
+          'system:serviceaccount:argocd:argocd-server']
+  validations:
+    - expression: >-
+        request.resource.resource != 'namespaces' ||
+        request.operation == 'DELETE' ||
+        object.metadata.name != 'zero' ||
+        (has(object.metadata.labels) &&
+         'pod-security.kubernetes.io/enforce' in object.metadata.labels &&
+         object.metadata.labels['pod-security.kubernetes.io/enforce'] == 'baseline' &&
+         (!('pod-security.kubernetes.io/enforce-version' in object.metadata.labels) ||
+          object.metadata.labels['pod-security.kubernetes.io/enforce-version'] == 'latest'))
+      message: 名前空間 zero の pod-security.kubernetes.io/enforce は baseline のまま、enforce-version は latest のままにしてください
+    - expression: >-
+        request.resource.resource != 'persistentvolumes' ||
+        request.operation == 'DELETE' ||
+        (has(object.spec.hostPath) && object.spec.hostPath.path == '/var/lib/zero/postgres')
+      message: PersistentVolume は、hostPath が /var/lib/zero/postgres のものだけです（local ボリュームなど、ほかの種類は使えません）
+    - expression: >-
+        request.resource.resource != 'services' ||
+        request.namespace != 'zero' ||
+        ((!has(object.spec.type) || object.spec.type == 'ClusterIP') &&
+         (!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0))
+      message: 名前空間 zero の Service は、type が ClusterIP で、externalIPs がないものだけです
+    - expression: >-
+        !variables.fromArgo ||
+        request.resource.resource == 'services' ||
+        (request.resource.resource == 'namespaces' && variables.target.metadata.name == 'zero') ||
+        (request.resource.resource == 'persistentvolumes' && variables.target.metadata.name == 'zero-postgres')
+      message: Argo CD の同期で作れる・変えられる・消せる Namespace は zero、PersistentVolume は zero-postgres だけです
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: zero-guard
+spec:
+  policyName: zero-guard
+  validationActions: ["Deny"]

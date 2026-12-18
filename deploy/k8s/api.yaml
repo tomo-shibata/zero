@@ -1,0 +1,112 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+  annotations:
+    # マイグレーション（波 1）が終わってから切り替える（要件13）。
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  # 1 を書いておく。手で 0 にされたら、Argo CD の selfHeal が差分として見つけて 1 に戻す（基準16）。
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # 新しい版が準備できるまで、前の版を残す。
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # postgres につながるまで待つ（migrate の Job と同じ理由。Pod ができた直後は、NetworkPolicy が配られる前で接続が拒否され、
+        # api が起動に失敗して再起動することがある）。
+        - name: wait-for-postgres
+          image: postgres:18@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U zero -d zero; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: api
+          image: ghcr.io/tomo-shibata/zero-api
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: zero-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zero-db
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://zero:$(POSTGRES_PASSWORD)@postgres:5432/zero?sslmode=disable
+            - name: DEV_USER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: zero-app
+                  key: DEV_USER_ID
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # /healthz は Host の許可リストの外にあるので、kubelet が送る Host（Pod の IP）でも通る。
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi

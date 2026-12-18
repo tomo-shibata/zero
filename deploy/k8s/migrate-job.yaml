@@ -1,0 +1,72 @@
+# マイグレーション（同期の波 1。postgres が準備できたあと、api・web より先に動く。要件13）。
+# 同期のたびに作り直す（hook: Sync、BeforeHookCreation）。失敗したら（backoffLimit: 0）同期が止まり、次の波の api は書き換わらないので、前の版が動き続ける。
+# 失敗した Job は、ログを読めるように残る（次の同期の前に消える）。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels:
+    app.kubernetes.io/name: migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 0
+  # 固まったときに、いつまでも待たない。
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # postgres に TCP でつながるまで待つ。postgres の Pod が準備できた直後は、Service の宛先がまだ配られていなくて「接続拒否」になることがあり、
+        # backoffLimit: 0 の Job がそのせいで失敗するのを防ぐ（待つ上限は activeDeadlineSeconds）。
+        - name: wait-for-postgres
+          image: postgres:18@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U zero -d zero; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: migrate
+          # イメージの名前とタグは kustomization.yaml の images が決める（api と同じイメージの /migrate）。
+          image: ghcr.io/tomo-shibata/zero-api
+          command: ["/migrate"]
+          env:
+            # DATABASE_URL の参照（$(POSTGRES_PASSWORD)）は、この env の上にある値だけを使えるので、パスワードを先に書く。
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zero-db
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://zero:$(POSTGRES_PASSWORD)@postgres:5432/zero?sslmode=disable
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
